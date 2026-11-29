@@ -771,6 +771,32 @@ impl App {
                         "Hội thoại: đổi sang bản Claude khi dịch xong",
                     )
                     .changed();
+                ui.horizontal(|ui| {
+                    ui.label("Ngôn ngữ chữ gốc:");
+                    let hien = dich::offline::NGON_NGU
+                        .iter()
+                        .find(|x| x.0 == ch.ngon_ngu_nguon)
+                        .map(|x| x.1)
+                        .unwrap_or("Tiếng Anh (bộ dịch nhanh)");
+                    egui::ComboBox::from_id_salt("ngon_ngu_nguon")
+                        .width(260.0)
+                        .selected_text(hien)
+                        .show_ui(ui, |ui| {
+                            for (ma, ten, _) in dich::offline::NGON_NGU.iter() {
+                                if ui
+                                    .selectable_value(&mut ch.ngon_ngu_nguon, ma.to_string(), *ten)
+                                    .changed()
+                                {
+                                    doi = true;
+                                    dich::offline::dat_nguon(ma);
+                                    dich::offline::nap_san();
+                                }
+                            }
+                        });
+                });
+                if ch.ngon_ngu_nguon != "en" {
+                    ui.label(RichText::new("Bộ NLLB dịch offline ngôn ngữ này sang tiếng Việt (chạy song song với bộ tiếng Anh, chậm hơn một chút). Lưu ý: chữ trên màn hình vẫn cần gói OCR đúng ngôn ngữ trong Cài đặt Windows.").small().weak());
+                }
                 if !dich::offline::co_the_dung() {
                     ui.label(RichText::new("Chưa có Python riêng / mô hình offline > tạm dùng Google. Vào Cài đặt > Tải công cụ.").color(Color32::YELLOW));
                 }
@@ -1034,7 +1060,7 @@ impl App {
 
         the(ui, "CÔNG CỤ ĐI KÈM", |ui| {
             let cc = duong_dan::cong_cu();
-            let ds: [(&str, std::path::PathBuf); 6] = [
+            let ds: [(&str, std::path::PathBuf); 7] = [
                 ("Python riêng (AI)", cc.join("python/python.exe")),
                 ("ffmpeg", cc.join("ffmpeg/bin/ffmpeg.exe")),
                 ("vgmstream-cli", cc.join("vgmstream/vgmstream-cli.exe")),
@@ -1046,6 +1072,12 @@ impl App {
                 (
                     "Mô hình dịch offline",
                     duong_dan::mo_hinh_offline()
+                        .unwrap_or_default()
+                        .join("model.bin"),
+                ),
+                (
+                    "Mô hình dịch đa ngôn ngữ (NLLB)",
+                    duong_dan::mo_hinh_nllb()
                         .unwrap_or_default()
                         .join("model.bin"),
                 ),

@@ -55,6 +55,7 @@ fn main() -> eframe::Result<()> {
     duong_dan::chep_script_nhung();
     let bao_chuyen = duong_dan::chuyen_du_lieu_cu();
     let ch = cau_hinh::CauHinh::nap();
+    dich::offline::dat_nguon(&ch.ngon_ngu_nguon);
     let chung = dich_man_hinh::Chung::moi(ch);
     // Tùy chọn khởi động: --dich (bật dịch vùng), --f12 (bật dịch cả màn hình)
     for a in std::env::args().skip(1) {

@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 
 static GOC: OnceLock<PathBuf> = OnceLock::new();
 
-const SCRIPTS: [(&str, &str); 6] = [
+const SCRIPTS: [(&str, &str); 7] = [
+    ("dich_nllb.py", include_str!("../scripts/dich_nllb.py")),
     (
         "dich_offline.py",
         include_str!("../scripts/dich_offline.py"),
@@ -131,6 +132,12 @@ pub fn mo_hinh_offline() -> Option<PathBuf> {
     ]
     .into_iter()
     .find(|p| p.join("model.bin").exists())
+}
+
+/// Mô hình dịch offline đa ngôn ngữ NLLB-200 (dùng khi chữ gốc không phải tiếng Anh).
+pub fn mo_hinh_nllb() -> Option<PathBuf> {
+    let p = du_lieu().join("mo_hinh").join("nllb-200-600M");
+    (p.join("model.bin").exists() && p.join("sentencepiece.bpe.model").exists()).then_some(p)
 }
 
 pub fn python() -> Option<PathBuf> {

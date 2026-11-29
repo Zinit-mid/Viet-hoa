@@ -116,6 +116,8 @@ pub struct CauHinh {
     pub chu_ky_giay: f32,
     pub co_chu_toan_man: i32,
     pub dung_viet_hoa: bool,
+    /// ngôn ngữ chữ gốc cho dịch offline: "en" (bộ quickmt) hoặc mã khác (bộ NLLB đa ngôn ngữ)
+    pub ngon_ngu_nguon: String,
     #[serde(flatten)]
     pub khac: Map<String, Value>,
 }
@@ -143,6 +145,7 @@ impl Default for CauHinh {
             giong: "vi-VN-NamMinhNeural".into(),
             chu_ky_giay: 0.12,
             co_chu_toan_man: 0,
+            ngon_ngu_nguon: "en".into(),
             dung_viet_hoa: true,
             khac: Map::new(),
         }

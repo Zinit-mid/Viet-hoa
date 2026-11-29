@@ -53,6 +53,15 @@ foreach ($f in $ds) {
     Tai "https://huggingface.co/quickmt/quickmt-en-vi/resolve/main/$f" (Join-Path $MoHinh $f)
 }
 
+Write-Host '5b. Mo hinh dich da ngon ngu NLLB-200 600M (~1.2 GB, cho tieng Trung / Nhat / Han / Phap ... -> Viet)'
+$Nllb = Join-Path $Goc 'du_lieu\mo_hinh\nllb-200-600M'
+New-Item -ItemType Directory -Force $Nllb | Out-Null
+$ds = (Invoke-RestMethod 'https://huggingface.co/api/models/entai2965/nllb-200-distilled-600M-ctranslate2').siblings.rfilename
+foreach ($f in $ds) {
+    if ($f -match '^\.' -or $f -match '/' -or $f -match '^(README|LICENSE)') { continue }
+    Tai "https://huggingface.co/entai2965/nllb-200-distilled-600M-ctranslate2/resolve/main/$f" (Join-Path $Nllb $f)
+}
+
 Write-Host '6. Python 3.12.10 rieng (cho AI: dich offline, Whisper, VieNeu)'
 $Py = Join-Path $CC 'python'
 Tai 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' "$Tai\python.zip"
