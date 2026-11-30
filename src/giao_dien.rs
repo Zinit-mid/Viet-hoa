@@ -74,7 +74,10 @@ impl Muc {
                 ("Tạo phụ đề", Trang::PhuDePhim, None),
                 ("Thuyết minh", Trang::PhuDePhim, Some("THUYẾT MINH")),
             ],
-            Muc::Video => &[("Trình phát video", Trang::Video, None), ("Xuất và ghép video", Trang::VideoStudio, None)],
+            Muc::Video => &[
+                ("Trình phát video", Trang::Video, None),
+                ("Xuất và ghép video", Trang::VideoStudio, None),
+            ],
             Muc::DoFile => &[("Quét và ghi vào game", Trang::DoFile, None)],
             Muc::CaiDat => &[
                 ("Cập nhật", Trang::CaiDat, Some("CẬP NHẬT")),
