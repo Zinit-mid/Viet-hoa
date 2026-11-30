@@ -51,13 +51,17 @@ fn runtime_path() -> anyhow::Result<PathBuf> {
     let root = crate::duong_dan::cong_cu()
         .join("mpv")
         .join(env!("CARGO_PKG_VERSION"));
+    extract_runtime(&root, archive)
+}
+
+fn extract_runtime(root: &Path, archive: &[u8]) -> anyhow::Result<PathBuf> {
     let dll = root.join("libmpv-2.dll");
     let marker = root.join(".complete");
     if marker.is_file() && dll.is_file() {
         return Ok(dll);
     }
-    std::fs::create_dir_all(&root)?;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive.as_slice()))?;
+    std::fs::create_dir_all(root)?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let rel = entry
@@ -80,7 +84,10 @@ fn runtime_path() -> anyhow::Result<PathBuf> {
 }
 impl Api {
     fn load() -> anyhow::Result<Self> {
-        let path = runtime_path()?;
+        Self::load_path(&runtime_path()?)
+    }
+
+    fn load_path(path: &Path) -> anyhow::Result<Self> {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         let dll = unsafe {
@@ -434,5 +441,40 @@ impl Preview {
         if !self.error.is_empty() {
             ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+    #[test]
+    #[ignore = "requires bundled runtime and Windows desktop"]
+    fn embedded_runtime_and_close() {
+        let archive = include_bytes!(concat!(env!("OUT_DIR"), "/mpv-runtime.zip"));
+        assert!(!archive.is_empty(), "embedded runtime missing");
+        let root = std::env::temp_dir().join(format!("viethoa-smoke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dll = extract_runtime(&root, archive).unwrap();
+        {
+            let api = Api::load_path(&dll).unwrap();
+            let handle = unsafe { (api.create)() };
+            assert!(!handle.is_null());
+            let result = unsafe { (api.init)(handle) };
+            unsafe { (api.end)(handle) };
+            assert!(result >= 0);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+
+        let mut preview = Preview::default();
+        let player = Player::new().unwrap();
+        let hwnd = player.window;
+        preview.player = Some(player);
+        unsafe { SendMessageW(hwnd, WM_CLOSE, Some(WPARAM(0)), Some(LPARAM(0))) };
+        assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        preview.poll_close(&egui::Context::default());
+        assert!(preview.player.is_none());
+        assert!(!unsafe { IsWindow(Some(hwnd)) }.as_bool());
     }
 }
