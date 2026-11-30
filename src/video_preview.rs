@@ -1,17 +1,45 @@
 //! Cửa sổ xem thử bằng libmpv, nạp DLL lúc chạy.
 use eframe::egui;
-use std::{ffi::{c_char,c_void,CString},path::{Path,PathBuf}};
-use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary, WPARAM, LPARAM, LRESULT},System::LibraryLoader::{LoadLibraryExW,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,GetProcAddress,GetModuleHandleW},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow,IsWindowVisible,ShowWindow,SW_HIDE,WM_CLOSE,DefWindowProcW,RegisterClassW,WNDCLASSW}};
-use windows::core::{PCWSTR,PCSTR,w};
+use std::{
+    ffi::{c_char, c_void, CString},
+    path::{Path, PathBuf},
+};
+use windows::core::{w, PCSTR, PCWSTR};
+use windows::Win32::{
+    Foundation::{FreeLibrary, HMODULE, HWND, LPARAM, LRESULT, WPARAM},
+    System::LibraryLoader::{
+        GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+    },
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindow, IsWindowVisible, RegisterClassW,
+        ShowWindow, SW_HIDE, WINDOW_EX_STYLE, WM_CLOSE, WNDCLASSW, WS_CLIPCHILDREN,
+        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    },
+};
 
-type Create=unsafe extern "C" fn()->*mut c_void;
-type Init=unsafe extern "C" fn(*mut c_void)->i32;
-type Set=unsafe extern "C" fn(*mut c_void,*const c_char,*const c_char)->i32;
-type Cmd=unsafe extern "C" fn(*mut c_void,*const *const c_char)->i32;
-type Get=unsafe extern "C" fn(*mut c_void,*const c_char,i32,*mut c_void)->i32;
-type End=unsafe extern "C" fn(*mut c_void);
-struct Api { dll: HMODULE, create:Create, init:Init,set:Set,cmd:Cmd,get:Get,end:End }
-impl Drop for Api {fn drop(&mut self){unsafe{let _=FreeLibrary(self.dll);}}}
+type Create = unsafe extern "C" fn() -> *mut c_void;
+type Init = unsafe extern "C" fn(*mut c_void) -> i32;
+type Set = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32;
+type Cmd = unsafe extern "C" fn(*mut c_void, *const *const c_char) -> i32;
+type Get = unsafe extern "C" fn(*mut c_void, *const c_char, i32, *mut c_void) -> i32;
+type End = unsafe extern "C" fn(*mut c_void);
+struct Api {
+    dll: HMODULE,
+    create: Create,
+    init: Init,
+    set: Set,
+    cmd: Cmd,
+    get: Get,
+    end: End,
+}
+impl Drop for Api {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = FreeLibrary(self.dll);
+        }
+    }
+}
 // The existing updater downloads only the EXE. Extract the embedded runtime to a
 // versioned directory on first use, without overwriting an older running DLL.
 fn runtime_path() -> anyhow::Result<PathBuf> {
@@ -20,19 +48,28 @@ fn runtime_path() -> anyhow::Result<PathBuf> {
     if archive.is_empty() {
         return Ok(exe.with_file_name("libmpv-2.dll"));
     }
-    let root = crate::duong_dan::cong_cu().join("mpv").join(env!("CARGO_PKG_VERSION"));
+    let root = crate::duong_dan::cong_cu()
+        .join("mpv")
+        .join(env!("CARGO_PKG_VERSION"));
     let dll = root.join("libmpv-2.dll");
     let marker = root.join(".complete");
-    if marker.is_file() && dll.is_file() { return Ok(dll); }
+    if marker.is_file() && dll.is_file() {
+        return Ok(dll);
+    }
     std::fs::create_dir_all(&root)?;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive.as_slice()))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let rel = entry.enclosed_name().ok_or_else(|| anyhow::anyhow!("Đường dẫn runtime không an toàn"))?;
+        let rel = entry
+            .enclosed_name()
+            .ok_or_else(|| anyhow::anyhow!("Đường dẫn runtime không an toàn"))?;
         let dest = root.join(rel);
-        if entry.is_dir() { std::fs::create_dir_all(&dest)?; }
-        else {
-            if let Some(parent) = dest.parent() { std::fs::create_dir_all(parent)?; }
+        if entry.is_dir() {
+            std::fs::create_dir_all(&dest)?;
+        } else {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
             let mut out = std::fs::File::create(dest)?;
             std::io::copy(&mut entry, &mut out)?;
         }
@@ -42,33 +79,73 @@ fn runtime_path() -> anyhow::Result<PathBuf> {
     Ok(dll)
 }
 impl Api {
-    fn load()->anyhow::Result<Self>{
-        let path=runtime_path()?;
+    fn load() -> anyhow::Result<Self> {
+        let path = runtime_path()?;
         use std::os::windows::ffi::OsStrExt;
-        let wide:Vec<u16>=path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let dll=unsafe{LoadLibraryExW(PCWSTR(wide.as_ptr()),None,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)}.map_err(|_|anyhow::anyhow!("Thiếu libmpv-2.dll 64-bit cạnh VietHoa.exe hoặc DLL phụ thuộc."))?;
-        let result=(||->anyhow::Result<Self>{
-            macro_rules! sym {($name:literal,$ty:ty)=>{{let p=unsafe{GetProcAddress(dll,PCSTR(concat!($name,"\0").as_ptr()))}.ok_or_else(||anyhow::anyhow!("Thiếu hàm {}",$name))?;unsafe{std::mem::transmute::<unsafe extern "system" fn()->isize,$ty>(p)}}}}
-            Ok(Self{dll,create:sym!("mpv_create",Create),init:sym!("mpv_initialize",Init),set:sym!("mpv_set_option_string",Set),cmd:sym!("mpv_command",Cmd),get:sym!("mpv_get_property",Get),end:sym!("mpv_terminate_destroy",End)})
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dll = unsafe {
+            LoadLibraryExW(
+                PCWSTR(wide.as_ptr()),
+                None,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            )
+        }
+        .map_err(|_| {
+            anyhow::anyhow!("Thiếu libmpv-2.dll 64-bit cạnh VietHoa.exe hoặc DLL phụ thuộc.")
+        })?;
+        let result = (|| -> anyhow::Result<Self> {
+            macro_rules! sym {
+                ($name:literal,$ty:ty) => {{
+                    let p = unsafe { GetProcAddress(dll, PCSTR(concat!($name, "\0").as_ptr())) }
+                        .ok_or_else(|| anyhow::anyhow!("Thiếu hàm {}", $name))?;
+                    unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(p) }
+                }};
+            }
+            Ok(Self {
+                dll,
+                create: sym!("mpv_create", Create),
+                init: sym!("mpv_initialize", Init),
+                set: sym!("mpv_set_option_string", Set),
+                cmd: sym!("mpv_command", Cmd),
+                get: sym!("mpv_get_property", Get),
+                end: sym!("mpv_terminate_destroy", End),
+            })
         })();
-        if result.is_err(){unsafe{let _=FreeLibrary(dll);}}
+        if result.is_err() {
+            unsafe {
+                let _ = FreeLibrary(dll);
+            }
+        }
         result
     }
 }
 // Keep the host alive until libmpv has released its child rendering window.
 unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_CLOSE {
-        unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
-struct Player {api:Api, ctx:*mut c_void, window:HWND}
-impl Drop for Player {fn drop(&mut self){unsafe{(self.api.end)(self.ctx);let _=DestroyWindow(self.window);}}}
+struct Player {
+    api: Api,
+    ctx: *mut c_void,
+    window: HWND,
+}
+impl Drop for Player {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.end)(self.ctx);
+            let _ = DestroyWindow(self.window);
+        }
+    }
+}
 impl Player {
-    fn new()->anyhow::Result<Self>{
-        let api=Api::load()?;
+    fn new() -> anyhow::Result<Self> {
+        let api = Api::load()?;
         let instance = unsafe { GetModuleHandleW(None)? };
         let class = w!("VietHoaVideoHost");
         unsafe {
@@ -79,49 +156,140 @@ impl Player {
                 ..Default::default()
             });
         }
-        let window=unsafe{CreateWindowExW(WINDOW_EX_STYLE(0),class,w!("Việt Hóa - Xem video"),WS_OVERLAPPEDWINDOW|WS_VISIBLE|WS_CLIPCHILDREN,100,100,960,540,None,None,Some(instance.into()),None)}?;
-        let ctx=unsafe{(api.create)()};
-        if ctx.is_null(){unsafe{let _=DestroyWindow(window);} anyhow::bail!("Không khởi tạo được libmpv");}
-        let p=Self{api,ctx,window};
-        for (k,v) in [("wid",(window.0 as usize).to_string()),("config","no".into()),("sub-auto","no".into()),("hwdec","auto-safe".into()),("keep-open","yes".into()),("sub-codepage","UTF-8".into())]{
-            let k=CString::new(k)?;let v=CString::new(v)?;
-            anyhow::ensure!(unsafe{(p.api.set)(ctx,k.as_ptr(),v.as_ptr())}>=0,"Không đặt được tùy chọn mpv");
+        let window = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class,
+                w!("Việt Hóa - Xem video"),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN,
+                100,
+                100,
+                960,
+                540,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+        }?;
+        let ctx = unsafe { (api.create)() };
+        if ctx.is_null() {
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+            anyhow::bail!("Không khởi tạo được libmpv");
         }
-        anyhow::ensure!(unsafe{(p.api.init)(ctx)}>=0,"Không khởi động được libmpv");
+        let p = Self { api, ctx, window };
+        for (k, v) in [
+            ("wid", (window.0 as usize).to_string()),
+            ("config", "no".into()),
+            ("sub-auto", "no".into()),
+            ("hwdec", "auto-safe".into()),
+            ("keep-open", "yes".into()),
+            ("sub-codepage", "UTF-8".into()),
+        ] {
+            let k = CString::new(k)?;
+            let v = CString::new(v)?;
+            anyhow::ensure!(
+                unsafe { (p.api.set)(ctx, k.as_ptr(), v.as_ptr()) } >= 0,
+                "Không đặt được tùy chọn mpv"
+            );
+        }
+        anyhow::ensure!(
+            unsafe { (p.api.init)(ctx) } >= 0,
+            "Không khởi động được libmpv"
+        );
         Ok(p)
     }
-    fn cmd(&self,args:&[&str])->anyhow::Result<()>{
-        let a=args.iter().map(|s|CString::new(*s)).collect::<Result<Vec<_>,_>>()?;
-        let ptrs:Vec<*const c_char>=a.iter().map(|s|s.as_ptr()).chain(Some(std::ptr::null())).collect();
-        let rc=unsafe{(self.api.cmd)(self.ctx,ptrs.as_ptr())};
-        anyhow::ensure!(rc>=0,"libmpv báo lỗi {rc}");Ok(())
+    fn cmd(&self, args: &[&str]) -> anyhow::Result<()> {
+        let a = args
+            .iter()
+            .map(|s| CString::new(*s))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const c_char> = a
+            .iter()
+            .map(|s| s.as_ptr())
+            .chain(Some(std::ptr::null()))
+            .collect();
+        let rc = unsafe { (self.api.cmd)(self.ctx, ptrs.as_ptr()) };
+        anyhow::ensure!(rc >= 0, "libmpv báo lỗi {rc}");
+        Ok(())
     }
-    fn number(&self,key:&str)->Option<f64>{let k=CString::new(key).ok()?;let mut n=0.0f64;let rc=unsafe{(self.api.get)(self.ctx,k.as_ptr(),5,(&mut n as *mut f64).cast())};(rc>=0&&n.is_finite()).then_some(n)}
+    fn number(&self, key: &str) -> Option<f64> {
+        let k = CString::new(key).ok()?;
+        let mut n = 0.0f64;
+        let rc = unsafe { (self.api.get)(self.ctx, k.as_ptr(), 5, (&mut n as *mut f64).cast()) };
+        (rc >= 0 && n.is_finite()).then_some(n)
+    }
 }
 #[derive(Default)]
-pub struct Preview {player:Option<Player>,video:Option<PathBuf>,sub:Option<PathBuf>,error:String,delay:i32,auto:bool, pending:bool}
+pub struct Preview {
+    player: Option<Player>,
+    video: Option<PathBuf>,
+    sub: Option<PathBuf>,
+    error: String,
+    delay: i32,
+    auto: bool,
+    pending: bool,
+}
 impl Preview {
-    fn open(&mut self,p:&Path,s:Option<&Path>)->anyhow::Result<()>{
-        self.player=None;
-        anyhow::ensure!(p.is_file(),"Không tìm thấy video");
-        let player=Player::new()?;
-        player.cmd(&["loadfile",p.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?,"replace"])?;
-        self.player=Some(player);self.video=Some(p.to_owned());self.delay=0;
-        self.sub=s.map(Path::to_owned).or_else(||if self.auto {["srt","ass","ssa","vtt"].iter().map(|e|p.with_extension(e)).find(|p|p.is_file())}else{None});
-        self.pending=self.sub.is_some();Ok(())
+    fn open(&mut self, p: &Path, s: Option<&Path>) -> anyhow::Result<()> {
+        self.player = None;
+        anyhow::ensure!(p.is_file(), "Không tìm thấy video");
+        let player = Player::new()?;
+        player.cmd(&[
+            "loadfile",
+            p.to_str()
+                .ok_or_else(|| anyhow::anyhow!("Đường dẫn không hợp lệ"))?,
+            "replace",
+        ])?;
+        self.player = Some(player);
+        self.video = Some(p.to_owned());
+        self.delay = 0;
+        self.sub = s.map(Path::to_owned).or_else(|| {
+            if self.auto {
+                ["srt", "ass", "ssa", "vtt"]
+                    .iter()
+                    .map(|e| p.with_extension(e))
+                    .find(|p| p.is_file())
+            } else {
+                None
+            }
+        });
+        self.pending = self.sub.is_some();
+        Ok(())
     }
-    fn load_sub(&mut self)->anyhow::Result<()>{
-        let s=self.sub.as_ref().ok_or_else(||anyhow::anyhow!("Chưa chọn phụ đề"))?;
-        let data=std::fs::read(s)?; let text=std::str::from_utf8(&data)?;
-        anyhow::ensure!(!text.trim().is_empty(),"Phụ đề trống");
-        let p=self.player.as_ref().ok_or_else(||anyhow::anyhow!("Chưa mở video"))?;
-        p.cmd(&["sub-add",s.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?,"select"])
+    fn load_sub(&mut self) -> anyhow::Result<()> {
+        let s = self
+            .sub
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Chưa chọn phụ đề"))?;
+        let data = std::fs::read(s)?;
+        let text = std::str::from_utf8(&data)?;
+        anyhow::ensure!(!text.trim().is_empty(), "Phụ đề trống");
+        let p = self
+            .player
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Chưa mở video"))?;
+        p.cmd(&[
+            "sub-add",
+            s.to_str()
+                .ok_or_else(|| anyhow::anyhow!("Đường dẫn không hợp lệ"))?,
+            "select",
+        ])
     }
-    pub fn seek(&mut self,ms:u64){if let Some(p)=&self.player{if let Err(e)=p.cmd(&["seek",&(ms as f64/1000.0).to_string(),"absolute+exact"]){self.error=e.to_string();}}}
+    pub fn seek(&mut self, ms: u64) {
+        if let Some(p) = &self.player {
+            if let Err(e) = p.cmd(&["seek", &(ms as f64 / 1000.0).to_string(), "absolute+exact"]) {
+                self.error = e.to_string();
+            }
+        }
+    }
     pub fn poll_close(&mut self, ctx: &egui::Context) {
         if let Some(p) = &self.player {
             if !unsafe { IsWindow(Some(p.window)) }.as_bool()
-                || !unsafe { IsWindowVisible(p.window) }.as_bool() {
+                || !unsafe { IsWindowVisible(p.window) }.as_bool()
+            {
                 self.player = None;
                 self.pending = false;
             } else {
@@ -129,42 +297,142 @@ impl Preview {
             }
         }
     }
-    pub fn ve(&mut self,ui:&mut egui::Ui,video:Option<&Path>,sub:Option<&Path>){
-        ui.separator();ui.heading("Xem thử video");
+    pub fn ve(&mut self, ui: &mut egui::Ui, video: Option<&Path>, sub: Option<&Path>) {
+        ui.separator();
+        ui.heading("Xem thử video");
         self.poll_close(ui.ctx());
-        ui.checkbox(&mut self.auto,"Tự tìm phụ đề cùng tên");
-        let mut open=None;
+        ui.checkbox(&mut self.auto, "Tự tìm phụ đề cùng tên");
+        let mut open = None;
         if !ui.ctx().wants_keyboard_input() {
-            if let Some(p)=&self.player {
-                for (key,args) in [(egui::Key::Space,vec!["cycle","pause"]),(egui::Key::ArrowLeft,vec!["seek","-5"]),(egui::Key::ArrowRight,vec!["seek","5"]),(egui::Key::Escape,vec!["set","fullscreen","no"])] {
-                    if ui.input(|i|i.key_pressed(key)){if let Err(e)=p.cmd(&args){self.error=e.to_string();}}
+            if let Some(p) = &self.player {
+                for (key, args) in [
+                    (egui::Key::Space, vec!["cycle", "pause"]),
+                    (egui::Key::ArrowLeft, vec!["seek", "-5"]),
+                    (egui::Key::ArrowRight, vec!["seek", "5"]),
+                    (egui::Key::Escape, vec!["set", "fullscreen", "no"]),
+                ] {
+                    if ui.input(|i| i.key_pressed(key)) {
+                        if let Err(e) = p.cmd(&args) {
+                            self.error = e.to_string();
+                        }
+                    }
                 }
             }
         }
-        if ui.add_enabled(video.is_some(),egui::Button::new("Xem thử video hiện tại")).clicked(){open=video.map(Path::to_owned);}
-        if ui.button("Chọn video khác").clicked(){open=rfd::FileDialog::new().add_filter("Video",&["mp4","mkv","mov","avi","webm","ts","m2ts"]).pick_file();}
-        if let Some(p)=open {let s=if video==Some(p.as_path()){sub}else{None};self.error=match self.open(&p,s){Ok(())=>String::new(),Err(e)=>e.to_string()};}
-        if self.pending && self.player.as_ref().and_then(|p|p.number("duration")).is_some(){self.pending=false;if let Err(e)=self.load_sub(){self.error=e.to_string();}}
-        let mut reload=false;
-        if let Some(p)=&self.player{
-            ui.horizontal(|ui|{
-                for (label,args) in [("Phát / tạm dừng",vec!["cycle","pause"]),("Dừng",vec!["stop"]),("Tắt tiếng",vec!["cycle","mute"]),("Toàn màn hình",vec!["cycle","fullscreen"]),("Tắt phụ đề",vec!["set","sid","no"])]{
-                    if ui.button(label).clicked(){if let Err(e)=p.cmd(&args){self.error=e.to_string();}}
+        if ui
+            .add_enabled(video.is_some(), egui::Button::new("Xem thử video hiện tại"))
+            .clicked()
+        {
+            open = video.map(Path::to_owned);
+        }
+        if ui.button("Chọn video khác").clicked() {
+            open = rfd::FileDialog::new()
+                .add_filter("Video", &["mp4", "mkv", "mov", "avi", "webm", "ts", "m2ts"])
+                .pick_file();
+        }
+        if let Some(p) = open {
+            let s = if video == Some(p.as_path()) {
+                sub
+            } else {
+                None
+            };
+            self.error = match self.open(&p, s) {
+                Ok(()) => String::new(),
+                Err(e) => e.to_string(),
+            };
+        }
+        if self.pending
+            && self
+                .player
+                .as_ref()
+                .and_then(|p| p.number("duration"))
+                .is_some()
+        {
+            self.pending = false;
+            if let Err(e) = self.load_sub() {
+                self.error = e.to_string();
+            }
+        }
+        let mut reload = false;
+        if let Some(p) = &self.player {
+            ui.horizontal(|ui| {
+                for (label, args) in [
+                    ("Phát / tạm dừng", vec!["cycle", "pause"]),
+                    ("Dừng", vec!["stop"]),
+                    ("Tắt tiếng", vec!["cycle", "mute"]),
+                    ("Toàn màn hình", vec!["cycle", "fullscreen"]),
+                    ("Tắt phụ đề", vec!["set", "sid", "no"]),
+                ] {
+                    if ui.button(label).clicked() {
+                        if let Err(e) = p.cmd(&args) {
+                            self.error = e.to_string();
+                        }
+                    }
                 }
             });
-            let mut pos=p.number("time-pos").unwrap_or(0.0);let duration=p.number("duration").unwrap_or(0.0);
-            if duration>0.0 && ui.add(egui::Slider::new(&mut pos,0.0..=duration).text("Giây")).changed(){let _=p.cmd(&["seek",&pos.to_string(),"absolute+exact"]);}
+            let mut pos = p.number("time-pos").unwrap_or(0.0);
+            let duration = p.number("duration").unwrap_or(0.0);
+            if duration > 0.0
+                && ui
+                    .add(egui::Slider::new(&mut pos, 0.0..=duration).text("Giây"))
+                    .changed()
+            {
+                let _ = p.cmd(&["seek", &pos.to_string(), "absolute+exact"]);
+            }
             ui.label(format!("{pos:.1} / {duration:.1} giây"));
-            let mut vol=p.number("volume").unwrap_or(100.0);
-            if ui.add(egui::Slider::new(&mut vol,0.0..=100.0).text("Âm lượng")).changed(){let _=p.cmd(&["set","volume",&vol.to_string()]);}
-            if ui.add(egui::DragValue::new(&mut self.delay).speed(50).suffix(" ms")).changed(){let _=p.cmd(&["set","sub-delay",&(self.delay as f64/1000.0).to_string()]);}
-            if ui.button("Đặt lệch về 0").clicked(){self.delay=0;let _=p.cmd(&["set","sub-delay","0"]);}
-            if ui.button("Nạp phụ đề").clicked(){if let Some(s)=rfd::FileDialog::new().add_filter("Phụ đề",&["srt","ass","ssa","vtt"]).pick_file(){self.sub=Some(s);reload=true;}}
-            if ui.button("Nạp lại phụ đề").clicked(){if let Err(e)=p.cmd(&["sub-reload"]){self.error=e.to_string();}}
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            let mut vol = p.number("volume").unwrap_or(100.0);
+            if ui
+                .add(egui::Slider::new(&mut vol, 0.0..=100.0).text("Âm lượng"))
+                .changed()
+            {
+                let _ = p.cmd(&["set", "volume", &vol.to_string()]);
+            }
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.delay)
+                        .speed(50)
+                        .suffix(" ms"),
+                )
+                .changed()
+            {
+                let _ = p.cmd(&[
+                    "set",
+                    "sub-delay",
+                    &(self.delay as f64 / 1000.0).to_string(),
+                ]);
+            }
+            if ui.button("Đặt lệch về 0").clicked() {
+                self.delay = 0;
+                let _ = p.cmd(&["set", "sub-delay", "0"]);
+            }
+            if ui.button("Nạp phụ đề").clicked() {
+                if let Some(s) = rfd::FileDialog::new()
+                    .add_filter("Phụ đề", &["srt", "ass", "ssa", "vtt"])
+                    .pick_file()
+                {
+                    self.sub = Some(s);
+                    reload = true;
+                }
+            }
+            if ui.button("Nạp lại phụ đề").clicked() {
+                if let Err(e) = p.cmd(&["sub-reload"]) {
+                    self.error = e.to_string();
+                }
+            }
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
         }
-        if reload{if let Err(e)=self.load_sub(){self.error=e.to_string();}}
-        if ui.button("Đóng trình phát").clicked(){self.player=None;self.pending=false;}
-        if !self.error.is_empty(){ui.colored_label(egui::Color32::LIGHT_RED,&self.error);}
+        if reload {
+            if let Err(e) = self.load_sub() {
+                self.error = e.to_string();
+            }
+        }
+        if ui.button("Đóng trình phát").clicked() {
+            self.player = None;
+            self.pending = false;
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
+        }
     }
 }
