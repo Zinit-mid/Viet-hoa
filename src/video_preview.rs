@@ -1,7 +1,7 @@
 //! Cửa sổ xem thử bằng libmpv, nạp DLL lúc chạy.
 use eframe::egui;
 use std::{ffi::{c_char,c_void,CString},path::{Path,PathBuf}};
-use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary, WPARAM, LPARAM, LRESULT},System::LibraryLoader::{LoadLibraryW,GetProcAddress,GetModuleHandleW},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow,IsWindowVisible,ShowWindow,SW_HIDE,WM_CLOSE,DefWindowProcW,RegisterClassW,WNDCLASSW}};
+use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary, WPARAM, LPARAM, LRESULT},System::LibraryLoader::{LoadLibraryExW,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,GetProcAddress,GetModuleHandleW},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow,IsWindowVisible,ShowWindow,SW_HIDE,WM_CLOSE,DefWindowProcW,RegisterClassW,WNDCLASSW}};
 use windows::core::{PCWSTR,PCSTR,w};
 
 type Create=unsafe extern "C" fn()->*mut c_void;
@@ -12,12 +12,41 @@ type Get=unsafe extern "C" fn(*mut c_void,*const c_char,i32,*mut c_void)->i32;
 type End=unsafe extern "C" fn(*mut c_void);
 struct Api { dll: HMODULE, create:Create, init:Init,set:Set,cmd:Cmd,get:Get,end:End }
 impl Drop for Api {fn drop(&mut self){unsafe{let _=FreeLibrary(self.dll);}}}
+// The existing updater downloads only the EXE. Extract the embedded runtime to a
+// versioned directory on first use, without overwriting an older running DLL.
+fn runtime_path() -> anyhow::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let archive = include_bytes!(concat!(env!("OUT_DIR"), "/mpv-runtime.zip"));
+    if archive.is_empty() {
+        return Ok(exe.with_file_name("libmpv-2.dll"));
+    }
+    let root = crate::duong_dan::cong_cu().join("mpv").join(env!("CARGO_PKG_VERSION"));
+    let dll = root.join("libmpv-2.dll");
+    let marker = root.join(".complete");
+    if marker.is_file() && dll.is_file() { return Ok(dll); }
+    std::fs::create_dir_all(&root)?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive.as_slice()))?;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        let rel = entry.enclosed_name().ok_or_else(|| anyhow::anyhow!("Đường dẫn runtime không an toàn"))?;
+        let dest = root.join(rel);
+        if entry.is_dir() { std::fs::create_dir_all(&dest)?; }
+        else {
+            if let Some(parent) = dest.parent() { std::fs::create_dir_all(parent)?; }
+            let mut out = std::fs::File::create(dest)?;
+            std::io::copy(&mut entry, &mut out)?;
+        }
+    }
+    anyhow::ensure!(dll.is_file(), "Gói cập nhật thiếu libmpv-2.dll");
+    std::fs::write(marker, b"ok")?;
+    Ok(dll)
+}
 impl Api {
     fn load()->anyhow::Result<Self>{
-        let path=std::env::current_exe()?.with_file_name("libmpv-2.dll");
+        let path=runtime_path()?;
         use std::os::windows::ffi::OsStrExt;
         let wide:Vec<u16>=path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let dll=unsafe{LoadLibraryW(PCWSTR(wide.as_ptr()))}.map_err(|_|anyhow::anyhow!("Thiếu libmpv-2.dll 64-bit cạnh VietHoa.exe hoặc DLL phụ thuộc."))?;
+        let dll=unsafe{LoadLibraryExW(PCWSTR(wide.as_ptr()),None,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)}.map_err(|_|anyhow::anyhow!("Thiếu libmpv-2.dll 64-bit cạnh VietHoa.exe hoặc DLL phụ thuộc."))?;
         let result=(||->anyhow::Result<Self>{
             macro_rules! sym {($name:literal,$ty:ty)=>{{let p=unsafe{GetProcAddress(dll,PCSTR(concat!($name,"\0").as_ptr()))}.ok_or_else(||anyhow::anyhow!("Thiếu hàm {}",$name))?;unsafe{std::mem::transmute::<unsafe extern "system" fn()->isize,$ty>(p)}}}}
             Ok(Self{dll,create:sym!("mpv_create",Create),init:sym!("mpv_initialize",Init),set:sym!("mpv_set_option_string",Set),cmd:sym!("mpv_command",Cmd),get:sym!("mpv_get_property",Get),end:sym!("mpv_terminate_destroy",End)})
