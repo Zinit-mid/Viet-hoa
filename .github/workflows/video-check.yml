@@ -25,27 +25,33 @@ jobs:
       - id: tests
         run: cargo test
         continue-on-error: true
-      - id: build
-        run: cargo build --release
-        continue-on-error: true
       - uses: msys2/setup-msys2@v2
-        if: steps.build.outcome == 'success'
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-mpv
           path-type: minimal
       - name: Bundle runtime
-        if: steps.build.outcome == 'success'
         shell: msys2 {0}
         run: |
           set -euo pipefail
           mkdir -p dist/licenses
-          cp target/release/VietHoa.exe dist/
           cp /ucrt64/bin/*.dll dist/
           test -f dist/libmpv-2.dll
           cp -r /ucrt64/share/licenses/. dist/licenses/
           pacman -Q > dist/runtime-packages.txt
           printf '%s\n' 'Runtime packages: https://packages.msys2.org/ (UCRT64)' 'Testing package only; review licenses and corresponding source obligations before public release.' > dist/runtime-notice.txt
+      - name: Compress embedded runtime
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/* -DestinationPath "$PWD/mpv-runtime.zip"
+          "VIET_HOA_MPV_ZIP=$PWD\mpv-runtime.zip" >> $env:GITHUB_ENV
+      - id: build
+        run: cargo build --release
+        continue-on-error: true
+      - name: Copy EXE into package
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: Copy-Item target/release/VietHoa.exe dist/
       - name: Verify bundled libmpv on Windows
         if: steps.build.outcome == 'success'
         shell: pwsh
