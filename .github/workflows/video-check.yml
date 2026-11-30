@@ -48,10 +48,6 @@ jobs:
       - id: build
         run: cargo build --release
         continue-on-error: true
-      - name: Copy EXE into package
-        if: steps.build.outcome == 'success'
-        shell: pwsh
-        run: Copy-Item target/release/VietHoa.exe dist/
       - name: Verify bundled libmpv on Windows
         if: steps.build.outcome == 'success'
         shell: pwsh
@@ -78,11 +74,14 @@ jobs:
           try { if ([MpvSmoke]::mpv_initialize($h) -lt 0) { throw "mpv_initialize failed" } }
           finally { [MpvSmoke]::mpv_terminate_destroy($h) }
           Write-Host "PASS: packaged libmpv loaded and initialized"
+      - name: Verify embedded runtime and window close
+        if: steps.build.outcome == 'success'
+        run: cargo test embedded_runtime_and_close -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: success() && steps.build.outcome == 'success'
         with:
           name: VietHoa-video-runtime-test
-          path: dist/
+          path: target/release/VietHoa.exe
           if-no-files-found: error
       - name: Report actual outcomes
         if: always()
