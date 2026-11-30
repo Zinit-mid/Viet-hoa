@@ -19,8 +19,6 @@ mod kieu;
 mod lop_phu;
 mod ocr;
 mod phu_de_phim;
-mod video_studio;
-mod video_preview;
 mod quan_ly_chup;
 mod them_giong;
 mod thuyet_minh;
@@ -35,6 +33,8 @@ mod trang_sua_dich;
 mod trang_tu_dong;
 mod trang_viet_hoa;
 mod tu_dong;
+mod video_preview;
+mod video_studio;
 #[allow(dead_code)] // các giai đoạn sau (Việt hóa từng game) sẽ dùng
 mod viet_hoa;
 
