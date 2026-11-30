@@ -75,6 +75,13 @@ impl Preview {
         if self.player.as_ref().is_some_and(|p|!unsafe{IsWindow(Some(p.window))}.as_bool()){self.player=None;}
         ui.checkbox(&mut self.auto,"Tự tìm phụ đề cùng tên");
         let mut open=None;
+        if !ui.ctx().wants_keyboard_input() {
+            if let Some(p)=&self.player {
+                for (key,args) in [(egui::Key::Space,vec!["cycle","pause"]),(egui::Key::ArrowLeft,vec!["seek","-5"]),(egui::Key::ArrowRight,vec!["seek","5"]),(egui::Key::Escape,vec!["set","fullscreen","no"])] {
+                    if ui.input(|i|i.key_pressed(key)){if let Err(e)=p.cmd(&args){self.error=e.to_string();}}
+                }
+            }
+        }
         if ui.add_enabled(video.is_some(),egui::Button::new("Xem thử video hiện tại")).clicked(){open=video.map(Path::to_owned);}
         if ui.button("Chọn video khác").clicked(){open=rfd::FileDialog::new().add_filter("Video",&["mp4","mkv","mov","avi","webm","ts","m2ts"]).pick_file();}
         if let Some(p)=open {let s=if video==Some(p.as_path()){sub}else{None};self.error=match self.open(&p,s){Ok(())=>String::new(),Err(e)=>e.to_string()};}
@@ -82,7 +89,7 @@ impl Preview {
         let mut reload=false;
         if let Some(p)=&self.player{
             ui.horizontal(|ui|{
-                for (label,args) in [("Phát / tạm dừng",vec!["cycle","pause"]),("Dừng",vec!["set","pause","yes"]),("Tắt tiếng",vec!["cycle","mute"]),("Toàn màn hình",vec!["cycle","fullscreen"]),("Tắt phụ đề",vec!["set","sid","no"])]{
+                for (label,args) in [("Phát / tạm dừng",vec!["cycle","pause"]),("Dừng",vec!["stop"]),("Tắt tiếng",vec!["cycle","mute"]),("Toàn màn hình",vec!["cycle","fullscreen"]),("Tắt phụ đề",vec!["set","sid","no"])]{
                     if ui.button(label).clicked(){if let Err(e)=p.cmd(&args){self.error=e.to_string();}}
                 }
             });
