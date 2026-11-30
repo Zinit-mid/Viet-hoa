@@ -1,7 +1,7 @@
 //! Cửa sổ xem thử bằng libmpv, nạp DLL lúc chạy.
 use eframe::egui;
 use std::{ffi::{c_char,c_void,CString},path::{Path,PathBuf}};
-use windows::Win32::{Foundation::{HWND, HMODULE},System::LibraryLoader::{LoadLibraryW,GetProcAddress,FreeLibrary},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow}};
+use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary},System::LibraryLoader::{LoadLibraryW,GetProcAddress},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow}};
 use windows::core::{PCWSTR,PCSTR,w};
 
 type Create=unsafe extern "C" fn()->*mut c_void;
