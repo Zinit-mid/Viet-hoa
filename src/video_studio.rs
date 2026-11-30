@@ -9,6 +9,8 @@ pub struct Studio {
     busy: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     soft: bool,
+    encoder: usize,
+    mp4: bool,
 }
 impl Studio {
     pub fn ve(&mut self, ui: &mut egui::Ui, video: Option<&std::path::Path>, sub: Option<&std::path::Path>) {
@@ -16,7 +18,15 @@ impl Studio {
         ui.heading("Xuất và ghép video");
         let busy = self.busy.load(Ordering::SeqCst);
         ui.add_enabled_ui(!busy, |ui| {
-            ui.checkbox(&mut self.soft, "Đính kèm phụ đề SRT (MKV)");
+            ui.checkbox(&mut self.soft, "Đính kèm phụ đề SRT");
+            ui.checkbox(&mut self.mp4, "Xuất MP4 (bỏ chọn: MKV)");
+            egui::ComboBox::from_id_salt("video_encoder")
+                .selected_text(["Giữ nguyên codec", "H.264 CPU", "H.264 NVIDIA", "H.265 CPU", "H.265 NVIDIA"][self.encoder])
+                .show_ui(ui, |ui| {
+                    for (i, label) in ["Giữ nguyên codec", "H.264 CPU", "H.264 NVIDIA", "H.265 CPU", "H.265 NVIDIA"].iter().enumerate() {
+                        ui.selectable_value(&mut self.encoder, i, *label);
+                    }
+                });
             if ui.add_enabled(video.is_some(),egui::Button::new("Xuất video hiện tại")).clicked() {
                 if let Some(p) = video {
                     self.start(vec![p.to_owned()], if self.soft {sub.map(|s|s.to_owned())} else {None}, false);
@@ -44,10 +54,14 @@ impl Studio {
         ui.label(self.status.lock().unwrap().as_str());
     }
     fn start(&self, files: Vec<PathBuf>, sub: Option<PathBuf>, merge: bool) {
-        let Some(out)=rfd::FileDialog::new().set_file_name("video.mkv").add_filter("Matroska",&["mkv"]).save_file() else {return;};
-        if out.exists() || out.extension().and_then(|s|s.to_str()).map(|s|!s.eq_ignore_ascii_case("mkv")).unwrap_or(true) {
-            *self.status.lock().unwrap()="Chọn tên MKV mới, không ghi đè file.".into();return;
+        let ext = if self.mp4 {"mp4"} else {"mkv"};
+        let name = format!("video.{ext}");
+        let Some(out)=rfd::FileDialog::new().set_file_name(&name).add_filter("Video",&[ext]).save_file() else {return;};
+        if out.exists() || out.extension().and_then(|s|s.to_str()).map(|s|!s.eq_ignore_ascii_case(ext)).unwrap_or(true) {
+            *self.status.lock().unwrap()="Chọn tên video mới, không ghi đè file.".into();return;
         }
+        let encoder = self.encoder;
+        let mp4 = self.mp4;
         let (busy,cancel,status)=(self.busy.clone(),self.cancel.clone(),self.status.clone());
         cancel.store(false,Ordering::SeqCst);busy.store(true,Ordering::SeqCst);
         *status.lock().unwrap()="Đang xử lý video…".into();
@@ -72,12 +86,21 @@ impl Studio {
                 } else {cmd.arg("-i").arg(&files[0]);None};
                 if let Some(s)=sub {cmd.arg("-i").arg(s).args(["-map","0:v:0","-map","0:a?","-map","1:s:0","-metadata:s:s:0","language=vie"]); }
                 else {cmd.args(["-map","0:v:0","-map","0:a?"]);}
-                cmd.args(["-c","copy"]).arg(&out).stdout(Stdio::null()).stderr(Stdio::null());
+                if encoder == 0 {
+                    cmd.args(["-c","copy"]);
+                } else {
+                    let codec = ["copy","libx264","h264_nvenc","libx265","hevc_nvenc"][encoder];
+                    cmd.args(["-c:v",codec,"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k"]);
+                }
+                if mp4 { cmd.args(["-c:s","mov_text","-movflags","+faststart"]); }
+                cmd.arg(&out).stdout(Stdio::null()).stderr(Stdio::piped());
                 let result=(|| -> anyhow::Result<()> {
                     let mut child=cmd.spawn()?;
+                    let stderr = child.stderr.take().unwrap();
+                    let reader = std::thread::spawn(move || { use std::io::Read; let mut s=String::new(); let _=std::io::BufReader::new(stderr).read_to_string(&mut s); s });
                     loop {
-                        if let Some(s)=child.try_wait()? {anyhow::ensure!(s.success(),"FFmpeg lỗi; kiểm tra codec và thông số nguồn.");break;}
-                        if cancel.load(Ordering::SeqCst){let _=child.kill();let _=child.wait();anyhow::bail!("Đã hủy; kiểm tra file đầu ra chưa hoàn chỉnh.");}
+                        if let Some(s)=child.try_wait()? {let log = reader.join().unwrap_or_default(); anyhow::ensure!(s.success(),"FFmpeg lỗi: {log}");break;}
+                        if cancel.load(Ordering::SeqCst){let _=child.kill();let _=child.wait();let _=reader.join();anyhow::bail!("Đã hủy; kiểm tra file đầu ra chưa hoàn chỉnh.");}
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
                     Ok(())
