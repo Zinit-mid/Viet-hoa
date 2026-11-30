@@ -465,7 +465,11 @@ mod tests {
             unsafe { (api.end)(handle) };
             assert!(result >= 0);
         }
-        std::fs::remove_dir_all(root).unwrap();
+        // Some dependent DLLs remain mapped until the test process exits.
+        // Leave this isolated temporary directory for the CI runner to clean up.
+        if let Err(e) = std::fs::remove_dir_all(&root) {
+            eprintln!("Deferred temporary runtime cleanup: {e}");
+        }
 
         let mut preview = Preview::default();
         let player = Player::new().unwrap();
