@@ -20,6 +20,7 @@ mod lop_phu;
 mod ocr;
 mod phu_de_phim;
 mod video_studio;
+mod video_preview;
 mod quan_ly_chup;
 mod them_giong;
 mod thuyet_minh;
