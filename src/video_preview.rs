@@ -1,0 +1,104 @@
+//! Cửa sổ xem thử bằng libmpv, nạp DLL lúc chạy.
+use eframe::egui;
+use std::{ffi::{c_char,c_void,CString},path::{Path,PathBuf}};
+use windows::Win32::{Foundation::{HWND, HMODULE},System::LibraryLoader::{LoadLibraryW,GetProcAddress,FreeLibrary},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow}};
+use windows::core::{PCWSTR,PCSTR,w};
+
+type Create=unsafe extern "C" fn()->*mut c_void;
+type Init=unsafe extern "C" fn(*mut c_void)->i32;
+type Set=unsafe extern "C" fn(*mut c_void,*const c_char,*const c_char)->i32;
+type Cmd=unsafe extern "C" fn(*mut c_void,*const *const c_char)->i32;
+type Get=unsafe extern "C" fn(*mut c_void,*const c_char,i32,*mut c_void)->i32;
+type End=unsafe extern "C" fn(*mut c_void);
+struct Api { dll: HMODULE, create:Create, init:Init,set:Set,cmd:Cmd,get:Get,end:End }
+impl Drop for Api {fn drop(&mut self){unsafe{let _=FreeLibrary(self.dll);}}}
+impl Api {
+    fn load()->anyhow::Result<Self>{
+        let path=std::env::current_exe()?.with_file_name("libmpv-2.dll");
+        use std::os::windows::ffi::OsStrExt;
+        let wide:Vec<u16>=path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dll=unsafe{LoadLibraryW(PCWSTR(wide.as_ptr()))}.map_err(|_|anyhow::anyhow!("Thiếu libmpv-2.dll 64-bit cạnh VietHoa.exe hoặc DLL phụ thuộc."))?;
+        let result=(||->anyhow::Result<Self>{
+            macro_rules! sym {($name:literal,$ty:ty)=>{{let p=unsafe{GetProcAddress(dll,PCSTR(concat!($name,"\0").as_ptr()))}.ok_or_else(||anyhow::anyhow!("Thiếu hàm {}",$name))?;unsafe{std::mem::transmute::<unsafe extern "system" fn()->isize,$ty>(p)}}}}
+            Ok(Self{dll,create:sym!("mpv_create",Create),init:sym!("mpv_initialize",Init),set:sym!("mpv_set_option_string",Set),cmd:sym!("mpv_command",Cmd),get:sym!("mpv_get_property",Get),end:sym!("mpv_terminate_destroy",End)})
+        })();
+        if result.is_err(){unsafe{let _=FreeLibrary(dll);}}
+        result
+    }
+}
+struct Player {api:Api, ctx:*mut c_void, window:HWND}
+impl Drop for Player {fn drop(&mut self){unsafe{(self.api.end)(self.ctx);let _=DestroyWindow(self.window);}}}
+impl Player {
+    fn new()->anyhow::Result<Self>{
+        let api=Api::load()?;
+        let window=unsafe{CreateWindowExW(WINDOW_EX_STYLE(0),w!("STATIC"),w!("Việt Hóa - Xem video"),WS_OVERLAPPEDWINDOW|WS_VISIBLE|WS_CLIPCHILDREN,100,100,960,540,None,None,None,None)}?;
+        let ctx=unsafe{(api.create)()};
+        if ctx.is_null(){unsafe{let _=DestroyWindow(window);} anyhow::bail!("Không khởi tạo được libmpv");}
+        let p=Self{api,ctx,window};
+        for (k,v) in [("wid",(window.0 as usize).to_string()),("config","no".into()),("sub-auto","no".into()),("hwdec","auto-safe".into()),("keep-open","yes".into()),("sub-codepage","UTF-8".into())]{
+            let k=CString::new(k)?;let v=CString::new(v)?;
+            anyhow::ensure!(unsafe{(p.api.set)(ctx,k.as_ptr(),v.as_ptr())}>=0,"Không đặt được tùy chọn mpv");
+        }
+        anyhow::ensure!(unsafe{(p.api.init)(ctx)}>=0,"Không khởi động được libmpv");
+        Ok(p)
+    }
+    fn cmd(&self,args:&[&str])->anyhow::Result<()>{
+        let a=args.iter().map(|s|CString::new(*s)).collect::<Result<Vec<_>,_>>()?;
+        let ptrs:Vec<*const c_char>=a.iter().map(|s|s.as_ptr()).chain(Some(std::ptr::null())).collect();
+        let rc=unsafe{(self.api.cmd)(self.ctx,ptrs.as_ptr())};
+        anyhow::ensure!(rc>=0,"libmpv báo lỗi {rc}");Ok(())
+    }
+    fn number(&self,key:&str)->Option<f64>{let k=CString::new(key).ok()?;let mut n=0.0f64;let rc=unsafe{(self.api.get)(self.ctx,k.as_ptr(),5,(&mut n as *mut f64).cast())};(rc>=0&&n.is_finite()).then_some(n)}
+}
+#[derive(Default)]
+pub struct Preview {player:Option<Player>,video:Option<PathBuf>,sub:Option<PathBuf>,error:String,delay:i32,auto:bool, pending:bool}
+impl Preview {
+    fn open(&mut self,p:&Path,s:Option<&Path>)->anyhow::Result<()>{
+        self.player=None;
+        anyhow::ensure!(p.is_file(),"Không tìm thấy video");
+        let player=Player::new()?;
+        player.cmd(&["loadfile",p.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?,"replace"])?;
+        self.player=Some(player);self.video=Some(p.to_owned());self.delay=0;
+        self.sub=s.map(Path::to_owned).or_else(||if self.auto {["srt","ass","ssa","vtt"].iter().map(|e|p.with_extension(e)).find(|p|p.is_file())}else{None});
+        self.pending=self.sub.is_some();Ok(())
+    }
+    fn load_sub(&mut self)->anyhow::Result<()>{
+        let s=self.sub.as_ref().ok_or_else(||anyhow::anyhow!("Chưa chọn phụ đề"))?;
+        let data=std::fs::read(s)?; let text=std::str::from_utf8(&data)?;
+        anyhow::ensure!(!text.trim().is_empty(),"Phụ đề trống");
+        let p=self.player.as_ref().ok_or_else(||anyhow::anyhow!("Chưa mở video"))?;
+        p.cmd(&["sub-add",s.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?,"select"])
+    }
+    pub fn seek(&mut self,ms:u64){if let Some(p)=&self.player{if let Err(e)=p.cmd(&["seek",&(ms as f64/1000.0).to_string(),"absolute+exact"]){self.error=e.to_string();}}}
+    pub fn ve(&mut self,ui:&mut egui::Ui,video:Option<&Path>,sub:Option<&Path>){
+        ui.separator();ui.heading("Xem thử video");
+        if self.player.as_ref().is_some_and(|p|!unsafe{IsWindow(Some(p.window))}.as_bool()){self.player=None;}
+        ui.checkbox(&mut self.auto,"Tự tìm phụ đề cùng tên");
+        let mut open=None;
+        if ui.add_enabled(video.is_some(),egui::Button::new("Xem thử video hiện tại")).clicked(){open=video.map(Path::to_owned);}
+        if ui.button("Chọn video khác").clicked(){open=rfd::FileDialog::new().add_filter("Video",&["mp4","mkv","mov","avi","webm","ts","m2ts"]).pick_file();}
+        if let Some(p)=open {let s=if video==Some(p.as_path()){sub}else{None};self.error=match self.open(&p,s){Ok(())=>String::new(),Err(e)=>e.to_string()};}
+        if self.pending && self.player.as_ref().and_then(|p|p.number("duration")).is_some(){self.pending=false;if let Err(e)=self.load_sub(){self.error=e.to_string();}}
+        let mut reload=false;
+        if let Some(p)=&self.player{
+            ui.horizontal(|ui|{
+                for (label,args) in [("Phát / tạm dừng",vec!["cycle","pause"]),("Dừng",vec!["set","pause","yes"]),("Tắt tiếng",vec!["cycle","mute"]),("Toàn màn hình",vec!["cycle","fullscreen"]),("Tắt phụ đề",vec!["set","sid","no"])]{
+                    if ui.button(label).clicked(){if let Err(e)=p.cmd(&args){self.error=e.to_string();}}
+                }
+            });
+            let mut pos=p.number("time-pos").unwrap_or(0.0);let duration=p.number("duration").unwrap_or(0.0);
+            if duration>0.0 && ui.add(egui::Slider::new(&mut pos,0.0..=duration).text("Giây")).changed(){let _=p.cmd(&["seek",&pos.to_string(),"absolute+exact"]);}
+            ui.label(format!("{pos:.1} / {duration:.1} giây"));
+            let mut vol=p.number("volume").unwrap_or(100.0);
+            if ui.add(egui::Slider::new(&mut vol,0.0..=100.0).text("Âm lượng")).changed(){let _=p.cmd(&["set","volume",&vol.to_string()]);}
+            if ui.add(egui::DragValue::new(&mut self.delay).speed(50).suffix(" ms")).changed(){let _=p.cmd(&["set","sub-delay",&(self.delay as f64/1000.0).to_string()]);}
+            if ui.button("Đặt lệch về 0").clicked(){self.delay=0;let _=p.cmd(&["set","sub-delay","0"]);}
+            if ui.button("Nạp phụ đề").clicked(){if let Some(s)=rfd::FileDialog::new().add_filter("Phụ đề",&["srt","ass","ssa","vtt"]).pick_file(){self.sub=Some(s);reload=true;}}
+            if ui.button("Nạp lại phụ đề").clicked(){if let Err(e)=p.cmd(&["sub-reload"]){self.error=e.to_string();}}
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        if reload{if let Err(e)=self.load_sub(){self.error=e.to_string();}}
+        if ui.button("Đóng trình phát").clicked(){self.player=None;self.pending=false;}
+        if !self.error.is_empty(){ui.colored_label(egui::Color32::LIGHT_RED,&self.error);}
+    }
+}
