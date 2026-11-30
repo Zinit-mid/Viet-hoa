@@ -57,12 +57,12 @@ struct DsNguoi {
     dang: bool,
 }
 
-fn giong_mac_dinh_cho(nhan: &str, so_nam: usize, chung: &str) -> String {
+fn giong_mac_dinh_cho(nhan: &str, _so_nam: usize, chung: &str) -> String {
     let l = nhan.to_lowercase();
     let so = nhan.chars().find_map(|c| c.to_digit(10)).unwrap_or(1) as usize;
     let g = &crate::thuyet_minh::GIONG;
     if l.starts_with("nam") {
-        g[(so.max(1) - 1 + so_nam * 0) % 3].0.to_string()
+        g[(so.max(1) - 1) % 3].0.to_string()
     } else if l.starts_with("nữ") || l.starts_with("nu") {
         g[3 + (so.max(1) - 1) % 3].0.to_string()
     } else if l.starts_with("trẻ") {
