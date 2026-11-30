@@ -154,6 +154,20 @@ impl Default for TrangPhuDePhim {
 }
 
 impl TrangPhuDePhim {
+    fn video_hien_tai(&self) -> (Option<PathBuf>, Option<PathBuf>) {
+        let t = self.tt.lock().unwrap();
+        let source = PathBuf::from(self.nguon.trim().trim_matches('"'));
+        let video = t.phim.clone().or_else(|| source.is_file().then_some(source));
+        (video, t.srt.clone())
+    }
+    pub fn ve_video(&mut self, ui: &mut egui::Ui) {
+        let (video, sub) = self.video_hien_tai();
+        self.preview.ve(ui, video.as_deref(), sub.as_deref());
+    }
+    pub fn ve_studio(&mut self, ui: &mut egui::Ui) {
+        let (video, sub) = self.video_hien_tai();
+        self.studio.ve(ui, video.as_deref(), sub.as_deref());
+    }
     pub fn dang_ky_tt(&self) {
         let t = self.tt.clone();
         crate::tien_trinh::dang_ky(
@@ -697,10 +711,7 @@ impl TrangPhuDePhim {
                 });
             },
         );
-        let source = PathBuf::from(self.nguon.trim().trim_matches('"'));
-        let preview = phim.as_deref().or_else(|| source.is_file().then_some(source.as_path()));
-        self.preview.ve(ui, preview, srt.as_deref());
-        self.studio.ve(ui, preview, srt.as_deref());
+        ui.label("Xem phim và xuất/ghép video: mở mục Video trên thanh menu.");
         if !tb.is_empty() {
             ui.add_space(6.0);
             let m = if loi {
