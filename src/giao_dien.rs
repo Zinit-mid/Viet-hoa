@@ -19,15 +19,17 @@ enum Muc {
     VietHoa,
     LongTieng,
     PhuDe,
+    Video,
     DoFile,
     CaiDat,
 }
 
-const MUC: [(Muc, &str); 6] = [
+const MUC: [(Muc, &str); 7] = [
     (Muc::DichManHinh, "Dịch màn hình"),
     (Muc::VietHoa, "Việt hóa"),
     (Muc::LongTieng, "Lồng tiếng"),
     (Muc::PhuDe, "Phụ đề phim"),
+    (Muc::Video, "Video"),
     (Muc::DoFile, "Dò file chữ"),
     (Muc::CaiDat, "Cài đặt"),
 ];
@@ -41,6 +43,7 @@ impl Muc {
             Muc::VietHoa => crate::kieu::TIM,
             Muc::LongTieng => crate::kieu::CAM,
             Muc::PhuDe => crate::kieu::VANG,
+            Muc::Video => crate::kieu::CYAN,
             Muc::DoFile => crate::kieu::XANH_BIEN,
             Muc::DichManHinh => crate::kieu::CYAN,
             Muc::CaiDat => crate::kieu::TIM,
@@ -71,6 +74,7 @@ impl Muc {
                 ("Tạo phụ đề", Trang::PhuDePhim, None),
                 ("Thuyết minh", Trang::PhuDePhim, Some("THUYẾT MINH")),
             ],
+            Muc::Video => &[("Trình phát video", Trang::Video, None), ("Xuất và ghép video", Trang::VideoStudio, None)],
             Muc::DoFile => &[("Quét và ghi vào game", Trang::DoFile, None)],
             Muc::CaiDat => &[
                 ("Cập nhật", Trang::CaiDat, Some("CẬP NHẬT")),
@@ -89,6 +93,8 @@ impl Muc {
 enum Trang {
     DichManHinh,
     PhuDePhim,
+    Video,
+    VideoStudio,
     VietHoaGame,
     TuDong,
     SuaDich,
@@ -107,7 +113,7 @@ pub struct App {
     gui: Sender<Lenh>,
     trang: Trang,
     muc: Muc,
-    con: [usize; 6],
+    con: [usize; 7],
     logo: egui::TextureHandle,
     o_khoa: String,
     o_khoa_deepl: String,
@@ -142,7 +148,7 @@ impl App {
             gui,
             trang: Trang::DichManHinh,
             muc: Muc::DichManHinh,
-            con: [0; 6],
+            con: [0; 7],
             logo: cc.egui_ctx.load_texture(
                 "logo",
                 egui::ColorImage::from_rgba_unmultiplied(
@@ -560,6 +566,8 @@ impl eframe::App for App {
                         Trang::DichManHinh => self.trang_dich(ui),
                         Trang::CaiDat => self.trang_cai_dat(ui),
                         Trang::PhuDePhim => self.phu_de_phim.ve(ui),
+                        Trang::Video => self.phu_de_phim.ve_video(ui),
+                        Trang::VideoStudio => self.phu_de_phim.ve_studio(ui),
                         Trang::VietHoaGame => self.viet_hoa.ve(ui),
                         Trang::DoFile => self.viet_hoa.ve(ui),
                         Trang::TuDong => self.tu_dong.ve(ui),
