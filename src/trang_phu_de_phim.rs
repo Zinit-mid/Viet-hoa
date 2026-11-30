@@ -94,6 +94,7 @@ fn chon_giong(ui: &mut egui::Ui, id: &str, hien: &mut String, kho: &[String]) {
 
 pub struct TrangPhuDePhim {
     studio: crate::video_studio::Studio,
+    preview: crate::video_preview::Preview,
     /// thuyết minh nhiều giọng: người nói → giọng
     nhieu_giong: bool,
     nguoi: Vec<String>,
@@ -124,6 +125,7 @@ impl Default for TrangPhuDePhim {
     fn default() -> Self {
         Self {
             studio: Default::default(),
+            preview: Default::default(),
             nhieu_giong: false,
             nguoi: Vec::new(),
             giong_nguoi: HashMap::new(),
@@ -697,6 +699,7 @@ impl TrangPhuDePhim {
         );
         let source = PathBuf::from(self.nguon.trim().trim_matches('"'));
         let preview = phim.as_deref().or_else(|| source.is_file().then_some(source.as_path()));
+        self.preview.ve(ui, preview, srt.as_deref());
         self.studio.ve(ui, preview, srt.as_deref());
         if !tb.is_empty() {
             ui.add_space(6.0);
@@ -789,7 +792,7 @@ impl TrangPhuDePhim {
                     for i in r {
                         let d = &mut g.dong[i];
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{:>5.0}s", d.gio)).monospace().weak());
+                            if ui.small_button(format!("{:>5.0}s", d.gio)).clicked() { self.preview.seek((d.gio.max(0.0) * 1000.0) as u64); }
                             egui::ComboBox::from_id_salt(("dn", i))
                                 .selected_text(if d.nguoi.is_empty() {
                                     "(giọng chung)".to_string()
