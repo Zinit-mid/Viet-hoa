@@ -5,7 +5,10 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let dest = out.join("mpv-runtime.zip");
     if let Some(src) = std::env::var_os("VIET_HOA_MPV_ZIP") {
-        println!("cargo:rerun-if-changed={}", std::path::Path::new(&src).display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            std::path::Path::new(&src).display()
+        );
         std::fs::copy(src, dest).expect("copy bundled mpv runtime");
     } else {
         std::fs::write(dest, []).expect("create empty runtime placeholder");
