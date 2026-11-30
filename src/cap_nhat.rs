@@ -336,6 +336,51 @@ impl CapNhat {
 mod test {
     use super::*;
 
+    // Local HTTP fixture: no external network or personal files required.
+    #[test]
+    fn resume_partial_download() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/asset", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < deadline);
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") {
+                socket.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            assert!(String::from_utf8_lossy(&request)
+                .to_ascii_lowercase()
+                .contains("range: bytes=3-"));
+            socket
+                .write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\nConnection: close\r\n\r\ndef")
+                .unwrap();
+        });
+        let path = std::env::temp_dir().join(format!("viethoa-resume-{}.part", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let result = download_resume(&url, &path, 6, &|_, _| {});
+        let actual = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(path);
+        server.join().unwrap();
+        result.unwrap();
+        assert_eq!(actual, b"abcdef");
+    }
+
     #[test]
     fn so_sanh_phien_ban() {
         assert!(moi_hon("v0.2.0", "0.1.9"));
