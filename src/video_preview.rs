@@ -46,6 +46,13 @@ fn runtime_path() -> anyhow::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let archive = include_bytes!(concat!(env!("OUT_DIR"), "/mpv-runtime.zip"));
     if archive.is_empty() {
+        let base = crate::duong_dan::cong_cu().join("mpv");
+        for version in ["runtime-1", "0.6.2"] {
+            let root = base.join(version);
+            if root.join(".complete").is_file() && root.join("libmpv-2.dll").is_file() {
+                return Ok(root.join("libmpv-2.dll"));
+            }
+        }
         return Ok(exe.with_file_name("libmpv-2.dll"));
     }
     let root = crate::duong_dan::cong_cu()
@@ -82,6 +89,25 @@ fn extract_runtime(root: &Path, archive: &[u8]) -> anyhow::Result<PathBuf> {
     std::fs::write(marker, b"ok")?;
     Ok(dll)
 }
+fn install_runtime() -> anyhow::Result<()> {
+    use std::io::Read;
+    let root = crate::duong_dan::cong_cu().join("mpv").join("runtime-1");
+    if root.join(".complete").is_file() && root.join("libmpv-2.dll").is_file() {
+        return Ok(());
+    }
+    let url = "https://github.com/Zinit-mid/Viet-hoa/releases/download/v0.6.3/mpv-runtime.zip";
+    let response = ureq::get(url)
+        .set("User-Agent", "VietHoa-runtime")
+        .timeout(std::time::Duration::from_secs(900))
+        .call()?;
+    let expected = response.header("Content-Length").and_then(|v| v.parse::<usize>().ok());
+    let mut bytes = Vec::new();
+    response.into_reader().take(300_000_001).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len() <= 300_000_000 && expected.is_none_or(|n| n == bytes.len()), "Gói thư viện tải chưa đủ");
+    extract_runtime(&root, &bytes)?;
+    Ok(())
+}
+
 impl Api {
     fn load() -> anyhow::Result<Self> {
         Self::load_path(&runtime_path()?)
@@ -238,6 +264,7 @@ pub struct Preview {
     delay: i32,
     auto: bool,
     pending: bool,
+    runtime_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
 }
 impl Preview {
     fn open(&mut self, p: &Path, s: Option<&Path>) -> anyhow::Result<()> {
@@ -304,10 +331,39 @@ impl Preview {
             }
         }
     }
+    fn runtime_ui(&mut self, ui: &mut egui::Ui) {
+        if let Some(rx) = &self.runtime_job {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.runtime_job = None;
+                    self.error = result.err().unwrap_or_else(|| "Đã cài thư viện. Hãy mở video.".into());
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ui.label("Đang tải và cài thư viện video…");
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                }
+                Err(_) => {
+                    self.runtime_job = None;
+                    self.error = "Tải thư viện bị gián đoạn.".into();
+                }
+            }
+        }
+        if self.runtime_job.is_none()
+            && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.runtime_job = Some(rx);
+            std::thread::spawn(move || {
+                let _ = tx.send(install_runtime().map_err(|e| e.to_string()));
+            });
+        }
+    }
+
     pub fn ve(&mut self, ui: &mut egui::Ui, video: Option<&Path>, sub: Option<&Path>) {
         ui.separator();
         ui.heading("Xem thử video");
         self.poll_close(ui.ctx());
+        self.runtime_ui(ui);
         ui.checkbox(&mut self.auto, "Tự tìm phụ đề cùng tên");
         let mut open = None;
         if !ui.ctx().wants_keyboard_input() {
