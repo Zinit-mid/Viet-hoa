@@ -45,9 +45,39 @@ jobs:
       - if: steps.chk.outputs.bo != 'true'
         uses: Swatinem/rust-cache@v2
 
+      - if: steps.chk.outputs.bo != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-mpv
+          path-type: minimal
+
+      - name: Bundle libmpv runtime
+        if: steps.chk.outputs.bo != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p mpv-runtime/licenses
+          cp /ucrt64/bin/*.dll mpv-runtime/
+          test -f mpv-runtime/libmpv-2.dll
+          cp -r /ucrt64/share/licenses/. mpv-runtime/licenses/
+          pacman -Q > mpv-runtime/runtime-packages.txt
+          printf '%s\n' 'MSYS2 UCRT64 packages: https://packages.msys2.org/' 'Package build recipes: https://github.com/msys2/MINGW-packages' 'mpv source: https://github.com/mpv-player/mpv' > mpv-runtime/runtime-notice.txt
+
+      - name: Compress runtime for automatic updater
+        if: steps.chk.outputs.bo != 'true'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path mpv-runtime/* -DestinationPath "$PWD/mpv-runtime.zip"
+          "VIET_HOA_MPV_ZIP=$PWD\mpv-runtime.zip" >> $env:GITHUB_ENV
+
       - name: Build release
         if: steps.chk.outputs.bo != 'true'
         run: cargo build --release --locked
+
+      - name: Verify runtime and window close
+        if: steps.chk.outputs.bo != 'true'
+        run: cargo test --locked embedded_runtime_and_close -- --ignored --nocapture
 
       - name: Đóng gói
         if: steps.chk.outputs.bo != 'true'

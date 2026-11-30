@@ -612,6 +612,8 @@ mod test {
             cuong_do: 0.7,
             thu_dau: None,
             tu_kho: None,
+            nguoi: Vec::new(),
+            giong_nguoi: Default::default(),
         };
         assert_ne!(
             id_dong("a", "buon", "x", &t),

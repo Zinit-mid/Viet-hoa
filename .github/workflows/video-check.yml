@@ -1,0 +1,94 @@
+name: Video Studio Windows checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: video-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - id: fmt
+        run: cargo fmt --check
+        continue-on-error: true
+      - id: clippy
+        run: cargo clippy --all-targets
+        continue-on-error: true
+      - id: tests
+        run: cargo test
+        continue-on-error: true
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-mpv
+          path-type: minimal
+      - name: Bundle runtime
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/licenses
+          cp /ucrt64/bin/*.dll dist/
+          test -f dist/libmpv-2.dll
+          cp -r /ucrt64/share/licenses/. dist/licenses/
+          pacman -Q > dist/runtime-packages.txt
+          printf '%s\n' 'Runtime packages: https://packages.msys2.org/ (UCRT64)' 'Testing package only; review licenses and corresponding source obligations before public release.' > dist/runtime-notice.txt
+      - name: Compress embedded runtime
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/* -DestinationPath "$PWD/mpv-runtime.zip"
+          "VIET_HOA_MPV_ZIP=$PWD\mpv-runtime.zip" >> $env:GITHUB_ENV
+      - id: build
+        run: cargo build --release
+        continue-on-error: true
+      - name: Verify bundled libmpv on Windows
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\dist;$env:SystemRoot\System32;$env:SystemRoot"
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class MpvSmoke {
+            [DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)]
+            public static extern IntPtr LoadLibrary(string path);
+            [DllImport("libmpv-2.dll", CallingConvention=CallingConvention.Cdecl)]
+            public static extern IntPtr mpv_create();
+            [DllImport("libmpv-2.dll", CallingConvention=CallingConvention.Cdecl)]
+            public static extern int mpv_initialize(IntPtr h);
+            [DllImport("libmpv-2.dll", CallingConvention=CallingConvention.Cdecl)]
+            public static extern void mpv_terminate_destroy(IntPtr h);
+          }
+          '@
+          $dll = [MpvSmoke]::LoadLibrary("$PWD\dist\libmpv-2.dll")
+          if ($dll -eq [IntPtr]::Zero) { throw "DLL load failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+          $h = [MpvSmoke]::mpv_create()
+          if ($h -eq [IntPtr]::Zero) { throw "mpv_create failed" }
+          try { if ([MpvSmoke]::mpv_initialize($h) -lt 0) { throw "mpv_initialize failed" } }
+          finally { [MpvSmoke]::mpv_terminate_destroy($h) }
+          Write-Host "PASS: packaged libmpv loaded and initialized"
+      - name: Verify embedded runtime and window close
+        if: steps.build.outcome == 'success'
+        run: cargo test embedded_runtime_and_close -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.build.outcome == 'success'
+        with:
+          name: VietHoa-video-runtime-test
+          path: target/release/VietHoa.exe
+          if-no-files-found: error
+      - name: Report actual outcomes
+        if: always()
+        shell: pwsh
+        run: |
+          "Format: ${{ steps.fmt.outcome }}" >> $env:GITHUB_STEP_SUMMARY
+          "Clippy: ${{ steps.clippy.outcome }}" >> $env:GITHUB_STEP_SUMMARY
+          "Tests: ${{ steps.tests.outcome }}" >> $env:GITHUB_STEP_SUMMARY
+          "Build: ${{ steps.build.outcome }}" >> $env:GITHUB_STEP_SUMMARY
+          if ('${{ steps.fmt.outcome }}' -ne 'success' -or '${{ steps.clippy.outcome }}' -ne 'success' -or '${{ steps.tests.outcome }}' -ne 'success' -or '${{ steps.build.outcome }}' -ne 'success') { exit 1 }
