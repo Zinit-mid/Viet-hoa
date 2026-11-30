@@ -93,6 +93,7 @@ fn chon_giong(ui: &mut egui::Ui, id: &str, hien: &mut String, kho: &[String]) {
 }
 
 pub struct TrangPhuDePhim {
+    studio: crate::video_studio::Studio,
     /// thuyết minh nhiều giọng: người nói → giọng
     nhieu_giong: bool,
     nguoi: Vec<String>,
@@ -122,6 +123,7 @@ pub struct TrangPhuDePhim {
 impl Default for TrangPhuDePhim {
     fn default() -> Self {
         Self {
+            studio: Default::default(),
             nhieu_giong: false,
             nguoi: Vec::new(),
             giong_nguoi: HashMap::new(),
@@ -543,7 +545,7 @@ impl TrangPhuDePhim {
                         "Phim",
                         &[
                             "mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "flv", "wmv", "mp3",
-                            "m4a", "wav",
+                            "m4a", "wav", "m2ts",
                         ],
                     )
                     .pick_file()
@@ -693,6 +695,9 @@ impl TrangPhuDePhim {
                 });
             },
         );
+        let source = PathBuf::from(self.nguon.trim().trim_matches('"'));
+        let preview = phim.as_deref().or_else(|| source.is_file().then_some(source.as_path()));
+        self.studio.ve(ui, preview, srt.as_deref());
         if !tb.is_empty() {
             ui.add_space(6.0);
             let m = if loi {
