@@ -160,6 +160,9 @@ impl TrangPhuDePhim {
         let video = t.phim.clone().or_else(|| source.is_file().then_some(source));
         (video, t.srt.clone())
     }
+    pub fn poll_video(&mut self, ctx: &egui::Context) {
+        self.preview.poll_close(ctx);
+    }
     pub fn ve_video(&mut self, ui: &mut egui::Ui) {
         let (video, sub) = self.video_hien_tai();
         self.preview.ve(ui, video.as_deref(), sub.as_deref());
