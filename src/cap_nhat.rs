@@ -144,26 +144,38 @@ pub(crate) fn download_resume(
             if offset == expected {
                 return Ok(());
             }
-            let mut req = agent.get(url).set("User-Agent", "VietHoa-capnhat").set("Accept-Encoding", "identity");
+            let mut req = agent
+                .get(url)
+                .set("User-Agent", "VietHoa-capnhat")
+                .set("Accept-Encoding", "identity");
             if offset > 0 {
                 req = req.set("Range", &format!("bytes={offset}-"));
             }
             let response = req.call()?;
             if response.status() == 206 {
                 let range = format!("bytes {offset}-{}/{}", expected - 1, expected);
-                anyhow::ensure!(response.header("Content-Range") == Some(range.as_str()), "Máy chủ trả sai phạm vi tải");
+                anyhow::ensure!(
+                    response.header("Content-Range") == Some(range.as_str()),
+                    "Máy chủ trả sai phạm vi tải"
+                );
             } else {
                 anyhow::ensure!(response.status() == 200, "Phản hồi tải không hợp lệ");
                 offset = 0;
             }
-            let mut file = std::fs::OpenOptions::new().create(true).write(true)
-                .append(offset > 0).truncate(offset == 0).open(path)?;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(offset > 0)
+                .truncate(offset == 0)
+                .open(path)?;
             let mut reader = response.into_reader();
             let mut buf = [0u8; 65536];
             progress(offset, expected);
             loop {
                 let n = reader.read(&mut buf)?;
-                if n == 0 { break; }
+                if n == 0 {
+                    break;
+                }
                 anyhow::ensure!(offset + n as u64 <= expected, "File tải vượt kích thước");
                 file.write_all(&buf[..n])?;
                 offset += n as u64;
@@ -292,10 +304,16 @@ impl CapNhat {
             let kq = tai_va_thay(&ban, &move |a, b| {
                 if b > 0 {
                     let base = *initial.get_or_init(|| a);
-                    let speed = a.saturating_sub(base) as f64 / start.elapsed().as_secs_f64().max(0.1);
+                    let speed =
+                        a.saturating_sub(base) as f64 / start.elapsed().as_secs_f64().max(0.1);
                     let mut t = c2.lock().unwrap();
                     t.tien = a as f32 / b as f32;
-                    t.tb = format!("Đang tải {:.1}/{:.1} MB • {:.1} MB/s", a as f64 / 1e6, b as f64 / 1e6, speed / 1e6);
+                    t.tb = format!(
+                        "Đang tải {:.1}/{:.1} MB • {:.1} MB/s",
+                        a as f64 / 1e6,
+                        b as f64 / 1e6,
+                        speed / 1e6
+                    );
                 }
             });
             let mut t = c.lock().unwrap();
