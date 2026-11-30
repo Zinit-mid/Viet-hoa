@@ -99,37 +99,19 @@ pub fn tai_va_thay(ban: &Ban, tien: &dyn Fn(u64, u64)) -> Result<()> {
     let exe = duong_exe()?;
     let moi = exe.with_extension("exe.moi");
     let cu = exe.with_extension("exe.cu");
-    let r = ureq::get(&ban.url)
-        .set("User-Agent", "VietHoa-capnhat")
-        .timeout(std::time::Duration::from_secs(600))
-        .call()
-        .map_err(|e| anyhow!("tải lỗi: {e}"))?;
-    let tong = r
-        .header("Content-Length")
-        .and_then(|x| x.parse().ok())
-        .unwrap_or(ban.kich);
-    let mut doc = r.into_reader();
-    let mut f = std::fs::File::create(&moi)?;
-    let (mut buf, mut da) = (vec![0u8; 1 << 16], 0u64);
-    let mut dau = [0u8; 2];
-    loop {
-        let n = doc.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        if da == 0 && n >= 2 {
-            dau.copy_from_slice(&buf[..2]);
-        }
-        f.write_all(&buf[..n])?;
-        da += n as u64;
-        tien(da, tong);
-    }
-    f.flush()?;
-    drop(f);
-    if da < 1_000_000 || &dau != b"MZ" || (ban.kich > 0 && da != ban.kich) {
-        let _ = std::fs::remove_file(&moi);
+    let part = exe.with_extension(format!("{}.part", ban.ma));
+    download_resume(&ban.url, &part, ban.kich, tien)?;
+    let mut file = std::fs::File::open(&part)?;
+    let mut magic = [0u8; 2];
+    file.read_exact(&mut magic)?;
+    let da = file.metadata()?.len();
+    drop(file);
+    if da < 1_000_000 || &magic != b"MZ" || (ban.kich > 0 && da != ban.kich) {
+        let _ = std::fs::remove_file(&part);
         bail!("file tải về không hợp lệ ({da} byte) – thử lại");
     }
+    let _ = std::fs::remove_file(&moi);
+    std::fs::rename(&part, &moi)?;
     let _ = std::fs::remove_file(&cu);
     std::fs::rename(&exe, &cu).map_err(|e| anyhow!("không đổi tên exe đang chạy: {e}"))?;
     if let Err(e) = std::fs::rename(&moi, &exe) {
@@ -137,6 +119,69 @@ pub fn tai_va_thay(ban: &Ban, tien: &dyn Fn(u64, u64)) -> Result<()> {
         bail!("không đặt được bản mới: {e}");
     }
     Ok(())
+}
+
+/// Continue a partial file only when the server confirms the exact byte range.
+pub(crate) fn download_resume(
+    url: &str,
+    path: &std::path::Path,
+    expected: u64,
+    progress: &dyn Fn(u64, u64),
+) -> Result<()> {
+    anyhow::ensure!(expected > 0, "Thiếu kích thước file tải");
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(20))
+        .timeout_read(std::time::Duration::from_secs(60))
+        .build();
+    let mut last = String::new();
+    for attempt in 0..4 {
+        let result = (|| -> Result<()> {
+            let mut offset = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            if offset > expected {
+                std::fs::remove_file(path)?;
+                offset = 0;
+            }
+            if offset == expected {
+                return Ok(());
+            }
+            let mut req = agent.get(url).set("User-Agent", "VietHoa-capnhat").set("Accept-Encoding", "identity");
+            if offset > 0 {
+                req = req.set("Range", &format!("bytes={offset}-"));
+            }
+            let response = req.call()?;
+            if response.status() == 206 {
+                let range = format!("bytes {offset}-{}/{}", expected - 1, expected);
+                anyhow::ensure!(response.header("Content-Range") == Some(range.as_str()), "Máy chủ trả sai phạm vi tải");
+            } else {
+                anyhow::ensure!(response.status() == 200, "Phản hồi tải không hợp lệ");
+                offset = 0;
+            }
+            let mut file = std::fs::OpenOptions::new().create(true).write(true)
+                .append(offset > 0).truncate(offset == 0).open(path)?;
+            let mut reader = response.into_reader();
+            let mut buf = [0u8; 65536];
+            progress(offset, expected);
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 { break; }
+                anyhow::ensure!(offset + n as u64 <= expected, "File tải vượt kích thước");
+                file.write_all(&buf[..n])?;
+                offset += n as u64;
+                progress(offset, expected);
+            }
+            file.flush()?;
+            anyhow::ensure!(offset == expected, "Tải chưa đủ dữ liệu");
+            Ok(())
+        })();
+        match result {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e.to_string(),
+        }
+        if attempt < 3 {
+            std::thread::sleep(std::time::Duration::from_secs(2_u64.pow(attempt + 1)));
+        }
+    }
+    bail!("Tải chưa hoàn tất; bấm cập nhật để tiếp tục. {last}")
 }
 
 /// Mở lại app sau ~2 giây (để tiến trình hiện tại kịp lưu dữ liệu và thoát).
@@ -223,7 +268,7 @@ impl CapNhat {
     pub fn cap_nhat_nen(&self) {
         let Some(ban) = ({
             let mut t = self.0.lock().unwrap();
-            if t.dang_tai {
+            if t.dang_tai || t.ban.is_none() {
                 return;
             }
             t.dang_tai = true;
@@ -242,9 +287,15 @@ impl CapNhat {
         let c = self.0.clone();
         std::thread::spawn(move || {
             let c2 = c.clone();
+            let start = std::time::Instant::now();
+            let initial = std::sync::OnceLock::new();
             let kq = tai_va_thay(&ban, &move |a, b| {
                 if b > 0 {
-                    c2.lock().unwrap().tien = a as f32 / b as f32;
+                    let base = *initial.get_or_init(|| a);
+                    let speed = a.saturating_sub(base) as f64 / start.elapsed().as_secs_f64().max(0.1);
+                    let mut t = c2.lock().unwrap();
+                    t.tien = a as f32 / b as f32;
+                    t.tb = format!("Đang tải {:.1}/{:.1} MB • {:.1} MB/s", a as f64 / 1e6, b as f64 / 1e6, speed / 1e6);
                 }
             });
             let mut t = c.lock().unwrap();
