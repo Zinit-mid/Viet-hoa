@@ -90,21 +90,50 @@ fn extract_runtime(root: &Path, archive: &[u8]) -> anyhow::Result<PathBuf> {
     Ok(dll)
 }
 fn install_runtime() -> anyhow::Result<()> {
-    use std::io::Read;
     let root = crate::duong_dan::cong_cu().join("mpv").join("runtime-1");
     if root.join(".complete").is_file() && root.join("libmpv-2.dll").is_file() {
         return Ok(());
     }
+    std::fs::create_dir_all(&root)?;
     let url = "https://github.com/Zinit-mid/Viet-hoa/releases/download/v0.6.3/mpv-runtime.zip";
-    let response = ureq::get(url)
+    let api = "https://api.github.com/repos/Zinit-mid/Viet-hoa/releases/tags/v0.6.3";
+    let release: serde_json::Value = ureq::get(api)
         .set("User-Agent", "VietHoa-runtime")
-        .timeout(std::time::Duration::from_secs(900))
-        .call()?;
-    let expected = response.header("Content-Length").and_then(|v| v.parse::<usize>().ok());
-    let mut bytes = Vec::new();
-    response.into_reader().take(300_000_001).read_to_end(&mut bytes)?;
-    anyhow::ensure!(bytes.len() <= 300_000_000 && expected.is_none_or(|n| n == bytes.len()), "Gói thư viện tải chưa đủ");
-    extract_runtime(&root, &bytes)?;
+        .timeout(std::time::Duration::from_secs(20))
+        .call()?
+        .into_json()?;
+    let asset = release["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|a| a["name"] == "mpv-runtime.zip"))
+        .ok_or_else(|| anyhow::anyhow!("Không tìm thấy thư viện video"))?;
+    let size = asset["size"].as_u64().unwrap_or(0);
+    anyhow::ensure!(size > 0 && size <= 300_000_000, "Kích thước thư viện không hợp lệ");
+    let part = root.with_extension("zip.part");
+    crate::cap_nhat::download_resume(url, &part, size, &|_, _| {})?;
+    let expected = ureq::get(&format!("{url}.sha256"))
+        .set("User-Agent", "VietHoa-runtime")
+        .timeout(std::time::Duration::from_secs(30))
+        .call()?
+        .into_string()?;
+    let output = std::process::Command::new("certutil.exe")
+        .arg("-hashfile")
+        .arg(&part)
+        .arg("SHA256")
+        .output()?;
+    let matches = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.replace(' ', "").trim().eq_ignore_ascii_case(expected.trim()));
+    if !output.status.success() || !matches {
+        let _ = std::fs::remove_file(&part);
+        anyhow::bail!("SHA256 thư viện không khớp hoặc không kiểm tra được");
+    }
+    let bytes = std::fs::read(&part)?;
+    let dll = extract_runtime(&root, &bytes)?;
+    if let Err(e) = Api::load_path(&dll) {
+        let _ = std::fs::remove_file(root.join(".complete"));
+        return Err(e);
+    }
+    let _ = std::fs::remove_file(part);
     Ok(())
 }
 
