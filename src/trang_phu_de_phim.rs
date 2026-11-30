@@ -157,7 +157,10 @@ impl TrangPhuDePhim {
     fn video_hien_tai(&self) -> (Option<PathBuf>, Option<PathBuf>) {
         let t = self.tt.lock().unwrap();
         let source = PathBuf::from(self.nguon.trim().trim_matches('"'));
-        let video = t.phim.clone().or_else(|| source.is_file().then_some(source));
+        let video = t
+            .phim
+            .clone()
+            .or_else(|| source.is_file().then_some(source));
         (video, t.srt.clone())
     }
     pub fn poll_video(&mut self, ctx: &egui::Context) {
@@ -806,7 +809,9 @@ impl TrangPhuDePhim {
                     for i in r {
                         let d = &mut g.dong[i];
                         ui.horizontal(|ui| {
-                            if ui.small_button(format!("{:>5.0}s", d.gio)).clicked() { self.preview.seek((d.gio.max(0.0) * 1000.0) as u64); }
+                            if ui.small_button(format!("{:>5.0}s", d.gio)).clicked() {
+                                self.preview.seek((d.gio.max(0.0) * 1000.0) as u64);
+                            }
                             egui::ComboBox::from_id_salt(("dn", i))
                                 .selected_text(if d.nguoi.is_empty() {
                                     "(giọng chung)".to_string()
