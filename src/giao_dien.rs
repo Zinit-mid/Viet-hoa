@@ -490,6 +490,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.phu_de_phim.poll_video(ctx);
         if self.chung.can_luu.swap(false, Ordering::SeqCst) {
             self.chung.ch().luu();
         }
