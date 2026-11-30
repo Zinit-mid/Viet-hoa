@@ -1,7 +1,7 @@
 //! Cửa sổ xem thử bằng libmpv, nạp DLL lúc chạy.
 use eframe::egui;
 use std::{ffi::{c_char,c_void,CString},path::{Path,PathBuf}};
-use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary},System::LibraryLoader::{LoadLibraryW,GetProcAddress},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow}};
+use windows::Win32::{Foundation::{HWND, HMODULE, FreeLibrary, WPARAM, LPARAM, LRESULT},System::LibraryLoader::{LoadLibraryW,GetProcAddress,GetModuleHandleW},UI::WindowsAndMessaging::{CreateWindowExW,DestroyWindow,WS_OVERLAPPEDWINDOW,WS_VISIBLE,WS_CLIPCHILDREN,WINDOW_EX_STYLE,IsWindow,IsWindowVisible,ShowWindow,SW_HIDE,WM_CLOSE,DefWindowProcW,RegisterClassW,WNDCLASSW}};
 use windows::core::{PCWSTR,PCSTR,w};
 
 type Create=unsafe extern "C" fn()->*mut c_void;
@@ -26,12 +26,31 @@ impl Api {
         result
     }
 }
+// Keep the host alive until libmpv has released its child rendering window.
+unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_CLOSE {
+        unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
 struct Player {api:Api, ctx:*mut c_void, window:HWND}
 impl Drop for Player {fn drop(&mut self){unsafe{(self.api.end)(self.ctx);let _=DestroyWindow(self.window);}}}
 impl Player {
     fn new()->anyhow::Result<Self>{
         let api=Api::load()?;
-        let window=unsafe{CreateWindowExW(WINDOW_EX_STYLE(0),w!("STATIC"),w!("Việt Hóa - Xem video"),WS_OVERLAPPEDWINDOW|WS_VISIBLE|WS_CLIPCHILDREN,100,100,960,540,None,None,None,None)}?;
+        let instance = unsafe { GetModuleHandleW(None)? };
+        let class = w!("VietHoaVideoHost");
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(video_wndproc),
+                hInstance: instance.into(),
+                lpszClassName: class,
+                ..Default::default()
+            });
+        }
+        let window=unsafe{CreateWindowExW(WINDOW_EX_STYLE(0),class,w!("Việt Hóa - Xem video"),WS_OVERLAPPEDWINDOW|WS_VISIBLE|WS_CLIPCHILDREN,100,100,960,540,None,None,Some(instance.into()),None)}?;
         let ctx=unsafe{(api.create)()};
         if ctx.is_null(){unsafe{let _=DestroyWindow(window);} anyhow::bail!("Không khởi tạo được libmpv");}
         let p=Self{api,ctx,window};
@@ -70,9 +89,20 @@ impl Preview {
         p.cmd(&["sub-add",s.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?,"select"])
     }
     pub fn seek(&mut self,ms:u64){if let Some(p)=&self.player{if let Err(e)=p.cmd(&["seek",&(ms as f64/1000.0).to_string(),"absolute+exact"]){self.error=e.to_string();}}}
+    pub fn poll_close(&mut self, ctx: &egui::Context) {
+        if let Some(p) = &self.player {
+            if !unsafe { IsWindow(Some(p.window)) }.as_bool()
+                || !unsafe { IsWindowVisible(p.window) }.as_bool() {
+                self.player = None;
+                self.pending = false;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+    }
     pub fn ve(&mut self,ui:&mut egui::Ui,video:Option<&Path>,sub:Option<&Path>){
         ui.separator();ui.heading("Xem thử video");
-        if self.player.as_ref().is_some_and(|p|!unsafe{IsWindow(Some(p.window))}.as_bool()){self.player=None;}
+        self.poll_close(ui.ctx());
         ui.checkbox(&mut self.auto,"Tự tìm phụ đề cùng tên");
         let mut open=None;
         if !ui.ctx().wants_keyboard_input() {
