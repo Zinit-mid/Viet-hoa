@@ -11,6 +11,7 @@ pub struct Studio {
     soft: bool,
     encoder: usize,
     mp4: bool,
+    normalized: bool,
 }
 impl Studio {
     pub fn ve(&mut self, ui: &mut egui::Ui, video: Option<&std::path::Path>, sub: Option<&std::path::Path>) {
@@ -45,7 +46,8 @@ impl Studio {
                 });
             }
             if let Some((i,a))=action {match a {0=>self.files.swap(i,i-1),1=>self.files.swap(i,i+1),_=>{self.files.remove(i);}}}
-            if ui.add_enabled(self.files.len()>1,egui::Button::new("Ghép nhanh (cùng codec/thông số)")).clicked(){self.start(self.files.clone(),None,true);}
+            ui.checkbox(&mut self.normalized, "Chuẩn hóa video khác định dạng (1080p, 30 fps)");
+            if ui.add_enabled(self.files.len()>1,egui::Button::new("Ghép video")).clicked(){self.start(self.files.clone(),None,true);}
         });
         if busy {
             if ui.button("Hủy xử lý").clicked(){self.cancel.store(true,Ordering::SeqCst);}
@@ -60,7 +62,8 @@ impl Studio {
         if out.exists() || out.extension().and_then(|s|s.to_str()).map(|s|!s.eq_ignore_ascii_case(ext)).unwrap_or(true) {
             *self.status.lock().unwrap()="Chọn tên video mới, không ghi đè file.".into();return;
         }
-        let encoder = self.encoder;
+        let normalized = merge && self.normalized;
+        let encoder = if normalized && self.encoder == 0 {1} else {self.encoder};
         let mp4 = self.mp4;
         let (busy,cancel,status)=(self.busy.clone(),self.cancel.clone(),self.status.clone());
         cancel.store(false,Ordering::SeqCst);busy.store(true,Ordering::SeqCst);
@@ -72,7 +75,18 @@ impl Studio {
                 let mut cmd=Command::new(exe);
                 cmd.creation_flags(0x08000000).args(["-nostdin","-n","-v","error"]);
                 // Ghép nhanh bằng concat demuxer; đường dẫn được kiểm tra và escape theo cú pháp FFmpeg.
-                let list=if merge {
+                let list=if normalized {
+                    // Each input must have video and audio; absent audio is reported by FFmpeg.
+                    for p in &files { cmd.arg("-i").arg(p); }
+                    let mut graph=String::new();
+                    for i in 0..files.len() {
+                        graph.push_str(&format!("[{i}:v:0]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v{i}];[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}];"));
+                    }
+                    for i in 0..files.len() {graph.push_str(&format!("[v{i}][a{i}]"));}
+                    graph.push_str(&format!("concat=n={}:v=1:a=1[vout][aout]",files.len()));
+                    cmd.arg("-filter_complex").arg(graph);
+                    None
+                } else if merge {
                     let mut list=String::from("ffconcat version 1.0\n");
                     for p in &files {let p=p.canonicalize()?; let s=p.to_str().ok_or_else(||anyhow::anyhow!("Đường dẫn không hợp lệ"))?;
                         anyhow::ensure!(!s.contains(['\r','\n']),"Tên file không hợp lệ");
@@ -84,7 +98,8 @@ impl Studio {
                     use std::io::Write; if let Err(e)=f.write_all(list.as_bytes()){drop(f);let _=std::fs::remove_file(&p);return Err(e.into());}
                     cmd.args(["-f","concat","-safe","0","-i"]).arg(&p);Some(p)
                 } else {cmd.arg("-i").arg(&files[0]);None};
-                if let Some(s)=sub {cmd.arg("-i").arg(s).args(["-map","0:v:0","-map","0:a?","-map","1:s:0","-metadata:s:s:0","language=vie"]); }
+                if normalized {cmd.args(["-map","[vout]","-map","[aout]"]);}
+                else if let Some(s)=sub {cmd.arg("-i").arg(s).args(["-map","0:v:0","-map","0:a?","-map","1:s:0","-metadata:s:s:0","language=vie"]); }
                 else {cmd.args(["-map","0:v:0","-map","0:a?"]);}
                 if encoder == 0 {
                     cmd.args(["-c","copy"]);
