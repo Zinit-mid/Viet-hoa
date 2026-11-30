@@ -178,7 +178,10 @@ impl Drop for Player {
 }
 impl Player {
     fn new() -> anyhow::Result<Self> {
-        let api = Api::load()?;
+        Self::new_with_api(Api::load()?)
+    }
+
+    fn new_with_api(api: Api) -> anyhow::Result<Self> {
         let instance = unsafe { GetModuleHandleW(None)? };
         let class = w!("VietHoaVideoHost");
         unsafe {
@@ -508,8 +511,14 @@ mod tests {
     #[test]
     #[ignore = "requires bundled runtime and Windows desktop"]
     fn embedded_runtime_and_close() {
-        let archive = include_bytes!(concat!(env!("OUT_DIR"), "/mpv-runtime.zip"));
-        assert!(!archive.is_empty(), "embedded runtime missing");
+        let external = std::env::var_os("VIET_HOA_RUNTIME_TEST_ZIP")
+            .map(std::fs::read)
+            .transpose()
+            .unwrap();
+        let archive = external.as_deref().unwrap_or(include_bytes!(concat!(
+            env!("OUT_DIR"), "/mpv-runtime.zip"
+        )));
+        assert!(!archive.is_empty(), "runtime missing");
         let root = std::env::temp_dir().join(format!("viethoa-smoke-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dll = extract_runtime(&root, archive).unwrap();
@@ -521,14 +530,8 @@ mod tests {
             unsafe { (api.end)(handle) };
             assert!(result >= 0);
         }
-        // Some dependent DLLs remain mapped until the test process exits.
-        // Leave this isolated temporary directory for the CI runner to clean up.
-        if let Err(e) = std::fs::remove_dir_all(&root) {
-            eprintln!("Deferred temporary runtime cleanup: {e}");
-        }
-
         let mut preview = Preview::default();
-        let player = Player::new().unwrap();
+        let player = Player::new_with_api(Api::load_path(&dll).unwrap()).unwrap();
         let hwnd = player.window;
         preview.player = Some(player);
         unsafe { SendMessageW(hwnd, WM_CLOSE, Some(WPARAM(0)), Some(LPARAM(0))) };
@@ -536,5 +539,6 @@ mod tests {
         preview.poll_close(&egui::Context::default());
         assert!(preview.player.is_none());
         assert!(!unsafe { IsWindow(Some(hwnd)) }.as_bool());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
