@@ -107,7 +107,10 @@ fn install_runtime() -> anyhow::Result<()> {
         .and_then(|a| a.iter().find(|a| a["name"] == "mpv-runtime.zip"))
         .ok_or_else(|| anyhow::anyhow!("Không tìm thấy thư viện video"))?;
     let size = asset["size"].as_u64().unwrap_or(0);
-    anyhow::ensure!(size > 0 && size <= 300_000_000, "Kích thước thư viện không hợp lệ");
+    anyhow::ensure!(
+        size > 0 && size <= 300_000_000,
+        "Kích thước thư viện không hợp lệ"
+    );
     let part = root.with_extension("zip.part");
     crate::cap_nhat::download_resume(url, &part, size, &|_, _| {})?;
     let expected = ureq::get(&format!("{url}.sha256"))
@@ -120,9 +123,11 @@ fn install_runtime() -> anyhow::Result<()> {
         .arg(&part)
         .arg("SHA256")
         .output()?;
-    let matches = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .any(|line| line.replace(' ', "").trim().eq_ignore_ascii_case(expected.trim()));
+    let matches = String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        line.replace(' ', "")
+            .trim()
+            .eq_ignore_ascii_case(expected.trim())
+    });
     if !output.status.success() || !matches {
         let _ = std::fs::remove_file(&part);
         anyhow::bail!("SHA256 thư viện không khớp hoặc không kiểm tra được");
@@ -368,11 +373,14 @@ impl Preview {
             match rx.try_recv() {
                 Ok(result) => {
                     self.runtime_job = None;
-                    self.error = result.err().unwrap_or_else(|| "Đã cài thư viện. Hãy mở video.".into());
+                    self.error = result
+                        .err()
+                        .unwrap_or_else(|| "Đã cài thư viện. Hãy mở video.".into());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     ui.label("Đang tải và cài thư viện video…");
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
                 }
                 Err(_) => {
                     self.runtime_job = None;
@@ -380,8 +388,7 @@ impl Preview {
                 }
             }
         }
-        if self.runtime_job.is_none()
-            && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
+        if self.runtime_job.is_none() && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
         {
             let (tx, rx) = std::sync::mpsc::channel();
             self.runtime_job = Some(rx);
@@ -544,9 +551,9 @@ mod tests {
             .map(std::fs::read)
             .transpose()
             .unwrap();
-        let archive = external.as_deref().unwrap_or(include_bytes!(concat!(
-            env!("OUT_DIR"), "/mpv-runtime.zip"
-        )));
+        let archive = external
+            .as_deref()
+            .unwrap_or(include_bytes!(concat!(env!("OUT_DIR"), "/mpv-runtime.zip")));
         assert!(!archive.is_empty(), "runtime missing");
         let root = std::env::temp_dir().join(format!("viethoa-smoke-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
