@@ -40,11 +40,11 @@ jobs:
           cp -r /ucrt64/share/licenses/. dist/licenses/
           pacman -Q > dist/runtime-packages.txt
           printf '%s\n' 'Runtime packages: https://packages.msys2.org/ (UCRT64)' 'Testing package only; review licenses and corresponding source obligations before public release.' > dist/runtime-notice.txt
-      - name: Compress embedded runtime
+      - name: Compress separate runtime
         shell: pwsh
         run: |
           Compress-Archive -Path dist/* -DestinationPath "$PWD/mpv-runtime.zip"
-          "VIET_HOA_MPV_ZIP=$PWD\mpv-runtime.zip" >> $env:GITHUB_ENV
+          "VIET_HOA_RUNTIME_TEST_ZIP=$PWD\mpv-runtime.zip" >> $env:GITHUB_ENV
       - id: build
         run: cargo build --release
         continue-on-error: true
@@ -74,14 +74,16 @@ jobs:
           try { if ([MpvSmoke]::mpv_initialize($h) -lt 0) { throw "mpv_initialize failed" } }
           finally { [MpvSmoke]::mpv_terminate_destroy($h) }
           Write-Host "PASS: packaged libmpv loaded and initialized"
-      - name: Verify embedded runtime and window close
+      - name: Verify separate runtime and window close
         if: steps.build.outcome == 'success'
         run: cargo test embedded_runtime_and_close -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: success() && steps.build.outcome == 'success'
         with:
           name: VietHoa-video-runtime-test
-          path: target/release/VietHoa.exe
+          path: |
+            target/release/VietHoa.exe
+            mpv-runtime.zip
           if-no-files-found: error
       - name: Report actual outcomes
         if: always()
