@@ -13,8 +13,32 @@ use crate::viet_hoa::clone_giong as cg;
 struct Chung {
     thong_bao: String,
     dang_ban: bool,
-    /// giọng mẫu đã xử lý (mono 24 kHz)
+    /// giọng mẫu đã xử lý (mono 48 kHz)
     mau: Option<Vec<f32>>,
+    /// mô tả giọng mẫu: tên file + đoạn giây
+    mau_mo_ta: String,
+    /// file chờ phát – luồng giao diện phát để âm thanh không bị ngắt khi luồng nền kết thúc
+    cho_phat: Option<PathBuf>,
+    /// 2 bản đọc thử gần nhất để so sánh: (số bản, mô tả, file)
+    ban_thu: Vec<(u32, String, PathBuf)>,
+    so_ban: u32,
+}
+
+/// Giữ riêng kết quả đọc thử (thư mục đọc thử bị xóa ở lần chạy sau), chỉ nhớ 2 bản gần nhất.
+fn luu_ban_thu(c: &mut Chung, ra: &std::path::Path, mo_ta: String) -> std::io::Result<PathBuf> {
+    let thu_muc = crate::duong_dan::du_lieu()
+        .join("tam")
+        .join("clone_so_sanh");
+    std::fs::create_dir_all(&thu_muc)?;
+    c.so_ban += 1;
+    let p = thu_muc.join(format!("ban_{}.wav", c.so_ban));
+    std::fs::copy(ra, &p)?;
+    c.ban_thu.push((c.so_ban, mo_ta, p.clone()));
+    if c.ban_thu.len() > 2 {
+        let (_, _, cu) = c.ban_thu.remove(0);
+        let _ = std::fs::remove_file(cu);
+    }
+    Ok(p)
 }
 
 pub struct TrangCloneGiong {
@@ -22,6 +46,7 @@ pub struct TrangCloneGiong {
     bat_dau: f64,
     ket_thuc: f64,
     cau_thu: String,
+    khu_on: bool,
     ten_luu: String,
     ghi_de: bool,
     phan: usize,
@@ -47,6 +72,7 @@ impl Default for TrangCloneGiong {
             cau_thu:
                 "Xin chào, tôi là một nhân vật trong game. Hãy cẩn thận, phía trước có kẻ thù."
                     .into(),
+            khu_on: true,
             ten_luu: String::new(),
             ghi_de: false,
             phan: 0,
@@ -101,8 +127,12 @@ impl TrangCloneGiong {
 
     pub fn ve(&mut self, ui: &mut egui::Ui) {
         ui.heading("Clone giọng");
-        ui.label("Chọn file ghi âm (6–15 giây tiếng rõ, không nhạc nền) > cắt, bỏ lặng, mono 24 kHz, lọc 70 Hz, chuẩn hóa độ to > nghe thử bằng VieNeu > lưu vào kho giọng > gán cho nhân vật từng game.");
+        ui.label("Chọn file ghi âm (đoạn 6–8 giây tiếng rõ, không nhạc nền) > cắt, bỏ lặng, mono 48 kHz, lọc 70 Hz, chuẩn hóa độ to > nghe thử bằng VieNeu > lưu vào kho giọng > gán cho nhân vật từng game.");
         ui.add_space(8.0);
+        let cho_phat = self.c.lock().unwrap().cho_phat.take();
+        if let Some(p) = cho_phat {
+            giong_doc::phat_wav(&p);
+        }
         let (ban, tb, co_mau, mau_tk) = {
             let c = self.c.lock().unwrap();
             (
@@ -154,8 +184,45 @@ impl TrangCloneGiong {
                         .speed(0.1)
                         .fixed_decimals(1),
                 );
-                ui.label(RichText::new("(đến = 0: hết file)").small().weak());
+                ui.label(
+                    RichText::new("(tối đa 8 giây; đến = 0: lấy 8 giây từ giây bắt đầu)")
+                        .small()
+                        .weak(),
+                );
             });
+            if ui
+                .add_enabled(
+                    !ban && !self.nguon.trim().is_empty(),
+                    egui::Button::new("▶ Nghe đoạn đã chọn (chưa xử lý)"),
+                )
+                .clicked()
+            {
+                let (p, a, b) = (
+                    PathBuf::from(self.nguon.trim().trim_matches('"')),
+                    self.bat_dau,
+                    self.ket_thuc,
+                );
+                giong_doc::dung_wav();
+                self.nen(move |c, _| {
+                    c.lock().unwrap().thong_bao = "Đang đọc file...".into();
+                    let kq = cg::cat_doan_goc(&p, a, b).and_then(|(x, sr, a, b)| {
+                        let ra = crate::duong_dan::du_lieu()
+                            .join("tam")
+                            .join("clone_doan_goc.wav");
+                        std::fs::create_dir_all(ra.parent().unwrap())?;
+                        crate::viet_hoa::wwise::ghi_wav16(&ra, &x, sr)?;
+                        Ok((ra, a, b))
+                    });
+                    let mut g = c.lock().unwrap();
+                    match kq {
+                        Ok((ra, a, b)) => {
+                            g.thong_bao = format!("Đang phát đoạn gốc từ giây {a:.1} đến {b:.1}.");
+                            g.cho_phat = Some(ra);
+                        }
+                        Err(e) => g.thong_bao = format!("Lỗi: {e}"),
+                    }
+                });
+            }
             if crate::kieu::nut_tien_do(
                 ui,
                 "clone_giong",
@@ -171,10 +238,15 @@ impl TrangCloneGiong {
                 );
                 self.nen(move |c, _| {
                     c.lock().unwrap().thong_bao = "Đang đọc và xử lý file...".into();
-                    let kq = cg::doc_nguon(&p).and_then(|(x, ts)| cg::chuan_bi(&x, ts, a, b));
+                    let ten = p
+                        .file_name()
+                        .map(|f| f.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let kq = cg::chuan_bi_doan(&p, a, b);
                     let mut g = c.lock().unwrap();
                     match kq {
-                        Ok(m) => {
+                        Ok((m, a, b)) => {
+                            g.mau_mo_ta = format!("{ten}, giây {a:.1}–{b:.1}");
                             let (s, r) = cg::thong_ke(&m);
                             g.thong_bao = format!("Đã tạo giọng mẫu {s:.1} giây (độ to {r:.3}). Bấm Nghe mẫu để kiểm tra.");
                             g.mau = Some(m);
@@ -190,9 +262,9 @@ impl TrangCloneGiong {
 
         the(ui, "2. NGHE THỬ", |ui| {
             if let Some((s, _)) = mau_tk {
-                if !(5.0..=16.0).contains(&s) {
+                if s < 5.0 {
                     ui.label(
-                        RichText::new(format!("Giọng mẫu dài {s:.1} giây – tốt nhất 6–15 giây."))
+                        RichText::new(format!("Giọng mẫu dài {s:.1} giây – tốt nhất 6–8 giây."))
                             .color(Color32::YELLOW),
                     );
                 }
@@ -204,6 +276,7 @@ impl TrangCloneGiong {
                 {
                     let m = self.c.lock().unwrap().mau.clone();
                     if let Some(m) = m {
+                        giong_doc::dung_wav();
                         let p = crate::duong_dan::du_lieu()
                             .join("tam")
                             .join("clone_nghe_mau.wav");
@@ -219,6 +292,14 @@ impl TrangCloneGiong {
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             );
+            crate::kieu::cong_tac(ui, &mut self.khu_on, "khử ồn giọng mẫu");
+            ui.label(
+                RichText::new(
+                    "Công tắc này chỉ áp dụng cho đọc thử ở đây, lồng tiếng game vẫn như cũ.",
+                )
+                .small()
+                .weak(),
+            );
             if ui
                 .add_enabled(
                     !ban && co_mau && crate::viet_hoa::giong_vieneu::tim_vieneu().is_some(),
@@ -226,26 +307,47 @@ impl TrangCloneGiong {
                 )
                 .clicked()
             {
-                let (m, chu) = (
-                    self.c.lock().unwrap().mau.clone().unwrap_or_default(),
-                    self.cau_thu.clone(),
+                let (m, mo_ta) = {
+                    let c = self.c.lock().unwrap();
+                    (c.mau.clone().unwrap_or_default(), c.mau_mo_ta.clone())
+                };
+                let (chu, khu_on) = (self.cau_thu.clone(), self.khu_on);
+                let mo_ta = format!(
+                    "{} khử ồn · {mo_ta} · \"{}\"",
+                    if khu_on { "CÓ" } else { "KHÔNG" },
+                    chu.trim().chars().take(40).collect::<String>()
                 );
                 self.nen(move |c, d| {
                     c.lock().unwrap().thong_bao =
                         "VieNeu đang nạp mô hình và đọc (~15–30 giây)...".into();
-                    let kq = cg::nghe_thu(&m, &chu, d, &|s| {
+                    let kq = cg::nghe_thu(&m, &chu, khu_on, d, &|s| {
                         c.lock().unwrap().thong_bao = s.to_string()
                     });
                     let mut g = c.lock().unwrap();
                     match kq {
-                        Ok(Some(p)) => {
-                            g.thong_bao = "Đang phát giọng đọc thử.".into();
-                            giong_doc::phat_wav(&p);
-                        }
+                        Ok(Some(p)) => match luu_ban_thu(&mut g, &p, mo_ta) {
+                            Ok(giu) => {
+                                g.thong_bao = "Đang phát giọng đọc thử.".into();
+                                g.cho_phat = Some(giu);
+                            }
+                            Err(e) => g.thong_bao = format!("Lỗi: không lưu được bản đọc thử: {e}"),
+                        },
                         Ok(None) => g.thong_bao = "Đã dừng.".into(),
                         Err(e) => g.thong_bao = format!("Lỗi: {e}"),
                     }
                 });
+            }
+            let ban_thu = self.c.lock().unwrap().ban_thu.clone();
+            if !ban_thu.is_empty() {
+                ui.label("So sánh 2 bản gần nhất (đổi công tắc hoặc đoạn giây rồi đọc lại):");
+                for (so, mo_ta, p) in ban_thu {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(format!("▶ Bản {so}")).clicked() {
+                            giong_doc::phat_wav(&p);
+                        }
+                        ui.label(RichText::new(mo_ta).small());
+                    });
+                }
             }
             if crate::viet_hoa::giong_vieneu::tim_vieneu().is_none() {
                 ui.label(

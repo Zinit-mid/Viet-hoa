@@ -149,3 +149,8 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Dịch / soát: nối phần liên quan vào `huong_dan` (≤ 1800 ký tự); chat / giải thích lỗi ≤ 2500 ký tự. `ViecDich.ten_game` quyết định mục nào được dùng.
 - Dòng "Tài liệu đã gửi kèm" do app ghi, không chứng minh AI đã dùng.
 - Chưa thử với Ollama thật và trên Windows.
+
+## v0.6.4 – Clone giọng
+- Giọng mẫu lưu mono 48 kHz (trước 24 kHz), đổi tần số bằng sinc có cửa sổ; tối đa 8 giây (VieNeu v3 Turbo chỉ dùng 8 s đầu – xem `_MAX_REF_SECONDS` trong mã VieNeu). Giọng đã có trong kho không tự đổi: muốn 48 kHz phải thêm lại từ file gốc.
+- Trang Clone giọng: nghe đoạn gốc đã chọn, công tắc khử ồn (`khu_on` trong viec.json, chỉ đọc thử; lồng tiếng giữ mặc định), nghe lại 2 bản đọc thử gần nhất.
+- Chưa xác nhận sửa được lỗi giọng miền Nam đọc ra giọng Bắc. Chưa thử giao diện trên Windows.

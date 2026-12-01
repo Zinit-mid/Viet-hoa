@@ -16,7 +16,7 @@ Thanh trên có 6 mục lớn: Dịch màn hình, Việt hóa, Lồng tiếng, P
 ## Lồng tiếng
 - Mục con: Lồng tiếng game, Lồng tiếng phim, Giọng mẫu, Clone giọng.
 - Lồng tiếng game: "Quét file âm thanh" → "Ghép chữ + dịch câu còn thiếu (offline)" → lồng tiếng → "Cài vào game"; gỡ bằng "Gỡ – trả lại giọng gốc". Có "Xuất bảng ghép (CSV)", "Nạp bảng ghép (CSV)".
-- Giọng mẫu: "+ Thêm nhiều file...", "+ Thêm cả thư mục...". Clone giọng: "Chọn file..." → "Xử lý giọng mẫu" → nghe thử → "Lưu".
+- Giọng mẫu: "+ Thêm nhiều file...", "+ Thêm cả thư mục...". Clone giọng: "Chọn file..." → chọn đoạn tối đa 8 giây → "▶ Nghe đoạn đã chọn (chưa xử lý)" → "Xử lý giọng mẫu" → đọc thử (công tắc "khử ồn giọng mẫu", so sánh 2 bản gần nhất bằng "▶ Bản ...") → "Lưu". Công tắc khử ồn chỉ áp dụng cho đọc thử.
 - Khi đang lồng tiếng, AI local bị tắt để nhường card đồ họa.
 
 ## Phụ đề phim
