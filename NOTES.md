@@ -154,3 +154,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Giọng mẫu lưu mono 48 kHz (trước 24 kHz), đổi tần số bằng sinc có cửa sổ; tối đa 8 giây (VieNeu v3 Turbo chỉ dùng 8 s đầu – xem `_MAX_REF_SECONDS` trong mã VieNeu). Giọng đã có trong kho không tự đổi: muốn 48 kHz phải thêm lại từ file gốc.
 - Trang Clone giọng: nghe đoạn gốc đã chọn, công tắc khử ồn (`khu_on` trong viec.json, chỉ đọc thử; lồng tiếng giữ mặc định), nghe lại 2 bản đọc thử gần nhất.
 - Chưa xác nhận sửa được lỗi giọng miền Nam đọc ra giọng Bắc. Chưa thử giao diện trên Windows.
+
+## v0.6.5 – Cửa sổ
+- Lần mở đầu `App::xep_cua_so` thu cửa sổ cho vừa màn hình (chừa thanh tác vụ) và đặt giữa màn hình; đang phóng to thì giữ nguyên. Trước đó cửa sổ 1480×880 mở lệch xuống dưới nên phần đáy (thanh trạng thái, cuối trang) tràn khỏi màn hình 3440×1440 scale 150%. Chưa thử trên Windows.
