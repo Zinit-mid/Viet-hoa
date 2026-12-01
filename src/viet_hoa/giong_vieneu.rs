@@ -16,7 +16,7 @@ use crate::duong_dan;
 /// Một người nói: giọng mẫu + các câu cần đọc.
 pub struct Nhom {
     pub ten: String,
-    /// file wav giọng mẫu (6–15 s rõ tiếng)
+    /// file wav giọng mẫu (rõ tiếng; VieNeu chỉ dùng 8 s đầu)
     pub mau: PathBuf,
     /// thư mục ra: `<id>.wav`
     pub ra: PathBuf,
@@ -102,15 +102,28 @@ pub fn chay(
     dung: &AtomicBool,
     tien_do: &dyn Fn(usize, usize, &str),
 ) -> Result<bool> {
+    chay_tuy_chon(nhom, tam, toi_da, None, dung, tien_do)
+}
+
+/// Như `chay`, thêm `khu_on`: bật / tắt khử ồn giọng mẫu; None = mặc định của VieNeu.
+pub fn chay_tuy_chon(
+    nhom: &[Nhom],
+    tam: &Path,
+    toi_da: f64,
+    khu_on: Option<bool>,
+    dung: &AtomicBool,
+    tien_do: &dyn Fn(usize, usize, &str),
+) -> Result<bool> {
     let vn = tim_vieneu().ok_or_else(|| {
         anyhow!("không tìm thấy app VieNeu (bản tăng tốc GPU) – mở VieNeu, cài 'GPU' rồi thử lại")
     })?;
     std::fs::create_dir_all(tam)?;
     let file_viec = tam.join("viec.json");
-    std::fs::write(
-        &file_viec,
-        serde_json::to_vec(&viec_json(nhom, vn.gpu, toi_da))?,
-    )?;
+    let mut viec = viec_json(nhom, vn.gpu, toi_da);
+    if let Some(k) = khu_on {
+        viec["khu_on"] = json!(k);
+    }
+    std::fs::write(&file_viec, serde_json::to_vec(&viec)?)?;
     let kich_ban = duong_dan::goc().join("scripts").join("tao_giong.py");
     if !kich_ban.is_file() {
         return Err(anyhow!("thiếu {}", kich_ban.display()));

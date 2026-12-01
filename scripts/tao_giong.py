@@ -50,6 +50,8 @@ def xu_ly(w, goc, rms):
         w = w * (0.97 / dinh)
     return np.concatenate([np.zeros(int(0.05 * SR), np.float32), w, np.zeros(int(0.1 * SR), np.float32)])
 
+# "khu_on" chi co khi nghe thu o trang Clone giong; khong co thi giu mac dinh cua VieNeu
+tuy_chon = {"denoise": bool(viec["khu_on"])} if "khu_on" in viec else {}
 LO, xong = 16, 0
 for so, (g, can) in enumerate(viec_lam, 1):
     print("NHOM", so, len(viec_lam), g["ten"], len(can), flush=True)
@@ -59,13 +61,13 @@ for so, (g, can) in enumerate(viec_lam, 1):
     for i in range(0, len(can), LO):
         lo = can[i:i + LO]
         try:
-            wavs = tts.infer_batch([d[1] for d in lo], ref_audio=g["mau"])
+            wavs = tts.infer_batch([d[1] for d in lo], ref_audio=g["mau"], **tuy_chon)
         except Exception as e:
             print("lo loi, doc tung cau:", e, flush=True)
             wavs = []
             for d in lo:
                 try:
-                    wavs.append(tts.infer(d[1], ref_audio=g["mau"]))
+                    wavs.append(tts.infer(d[1], ref_audio=g["mau"], **tuy_chon))
                 except Exception as e2:
                     print("LOI", d[0], e2, flush=True)
                     wavs.append(None)

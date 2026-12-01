@@ -233,7 +233,7 @@ impl TrangGiongMau {
                 }
                 crate::kieu::cong_tac(ui, &mut self.ghi_de, "ghi đè nếu trùng tên");
             });
-            ui.label(RichText::new("File riêng lẻ: mỗi file thành một giọng, tên theo tên file (tự cắt lặng, mono 24 kHz, chuẩn hóa độ to). Tên dạng Giọng__1_binh_thuong, Giọng__2_gap_rut, Giọng__3_buon được gom thành MỘT giọng có cảm xúc (dùng cho thuyết minh).").small().weak());
+            ui.label(RichText::new("File riêng lẻ: mỗi file thành một giọng, tên theo tên file (tự cắt lặng, mono 48 kHz, giữ 8 giây tiếng nói đầu, chuẩn hóa độ to). Tên dạng Giọng__1_binh_thuong, Giọng__2_gap_rut, Giọng__3_buon được gom thành MỘT giọng có cảm xúc (dùng cho thuyết minh).").small().weak());
         });
 
         the(

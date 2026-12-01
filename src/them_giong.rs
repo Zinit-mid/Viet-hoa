@@ -1,5 +1,5 @@
 //! Hộp thoại "Thêm giọng mẫu" dùng chung (Lồng tiếng, Thuyết minh phim, Clone giọng...):
-//! chọn file ghi âm (wav / mp3 / m4a / mp4...) + đoạn giây → xử lý (cắt, bỏ lặng, mono 24 kHz, lọc 70 Hz,
+//! chọn file ghi âm (wav / mp3 / m4a / mp4...) + đoạn giây → xử lý (cắt, bỏ lặng, mono 48 kHz, lọc 70 Hz,
 //! chuẩn hóa độ to) → lưu vào kho giọng → (tùy chọn) gán luôn cho một nhân vật của game.
 //! Giọng trong kho dùng được cho lồng tiếng game, thuyết minh phim và mọi nơi chọn giọng.
 
@@ -90,7 +90,7 @@ impl ThemGiong {
             };
         }
         std::thread::spawn(move || {
-            let kq = cg::doc_nguon(&p).and_then(|(x, ts)| cg::chuan_bi(&x, ts, a, b));
+            let kq = cg::chuan_bi_doan(&p, a, b).map(|(m, _, _)| m);
             let mut t = tt.lock().unwrap();
             t.ban = false;
             match kq {
@@ -117,7 +117,7 @@ impl ThemGiong {
             if ban {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
             }
-            ui.label(RichText::new("Chọn đoạn nói rõ 6–15 giây, một người nói, không nhạc nền. File dài thì nhập giây bắt đầu – kết thúc.").small().weak());
+            ui.label(RichText::new("Chọn đoạn nói rõ 6–8 giây (tối đa 8), một người nói, không nhạc nền. File dài thì nhập giây bắt đầu – kết thúc.").small().weak());
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.nguon).desired_width(360.0).hint_text("đường dẫn file wav / mp3 / m4a / mp4..."));
                 if ui.button("Chọn file...").clicked() {
@@ -137,7 +137,7 @@ impl ThemGiong {
                 ui.add(egui::DragValue::new(&mut self.tu).range(0.0..=36000.0).speed(0.1).fixed_decimals(1));
                 ui.label("đến giây");
                 ui.add(egui::DragValue::new(&mut self.den).range(0.0..=36000.0).speed(0.1).fixed_decimals(1));
-                ui.label(RichText::new("(đến = 0: hết file)").small().weak());
+                ui.label(RichText::new("(đến = 0: lấy 8 giây)").small().weak());
                 if ui.add_enabled(!ban && !self.nguon.trim().is_empty(), egui::Button::new("Xử lý")).clicked() {
                     self.xu_ly();
                 }
@@ -152,8 +152,8 @@ impl ThemGiong {
                 }
             });
             if let Some((s, _)) = tk {
-                if !(5.0..=16.0).contains(&s) {
-                    ui.label(RichText::new(format!("Giọng mẫu dài {s:.1} giây – tốt nhất 6–15 giây.")).color(Color32::YELLOW));
+                if s < 5.0 {
+                    ui.label(RichText::new(format!("Giọng mẫu dài {s:.1} giây – tốt nhất 6–8 giây.")).color(Color32::YELLOW));
                 }
             }
             ui.separator();

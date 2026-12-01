@@ -1,4 +1,4 @@
-//! Clone giọng: file ghi âm → giọng mẫu sạch (cắt theo giây, mono 24 kHz, lọc 70 Hz, bỏ lặng,
+//! Clone giọng: file ghi âm → giọng mẫu sạch (cắt theo giây, mono 48 kHz, lọc 70 Hz, bỏ lặng,
 //! chuẩn hóa độ to) → nghe thử bằng VieNeu → lưu vào kho giọng (`<ổ>:\DichGame_LongTieng\giong_rieng`,
 //! dùng chung với app cũ) → gán cho người nói từng game (`phan_bo.json`: "A", "B" = Crimson Desert,
 //! "TR2013" = Tomb Raider 2013).
@@ -13,7 +13,11 @@ use anyhow::{anyhow, bail, Result};
 use super::{giong_vieneu as gv, wwise};
 use crate::duong_dan;
 
-pub const TAN_SO: u32 = 24000;
+pub const TAN_SO: u32 = 48000;
+/// VieNeu v3 Turbo chỉ dùng tối đa 8 giây giọng mẫu, phần sau bị bỏ.
+pub const GIAY_TOI_DA: f64 = 8.0;
+/// Chỉ xử lý tối đa chừng này giây đầu của đoạn (đủ dư để lấy 8 giây tiếng nói).
+const GIAY_XU_LY: f64 = 120.0;
 const RMS_DICH: f64 = 0.08;
 
 /// Thư mục kho giọng: thư mục `giong_rieng` đã có trên các ổ, nếu chưa có thì tạo cạnh dữ liệu app.
@@ -113,34 +117,31 @@ fn rms(x: &[f32]) -> f64 {
     (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
 }
 
-/// Đổi tần số: lọc trung bình (chống răng cưa khi hạ) rồi nội suy tuyến tính.
+/// Đổi tần số bằng nội suy sinc có cửa sổ Blackman (giữ tiếng cao, chống răng cưa khi hạ).
 fn doi_tan_so(x: &[f32], tu: u32, den: u32) -> Vec<f32> {
     if tu == den || x.len() < 2 {
         return x.to_vec();
     }
-    let mut y: Vec<f32> = x.to_vec();
-    if tu > den {
-        let w = (tu as f64 / den as f64).round().max(1.0) as usize;
-        if w > 1 {
-            let mut s = 0f64;
-            y = (0..x.len())
-                .map(|i| {
-                    s += x[i] as f64;
-                    if i >= w {
-                        s -= x[i - w] as f64;
-                    }
-                    (s / w.min(i + 1) as f64) as f32
-                })
-                .collect();
-        }
-    }
-    let n = (y.len() as f64 * den as f64 / tu as f64) as usize;
+    use std::f64::consts::PI;
+    let cat = 0.97 * (den as f64 / tu as f64).min(1.0);
+    let nua = 24.0 / cat;
+    let n = (x.len() as f64 * den as f64 / tu as f64) as usize;
     (0..n)
         .map(|i| {
             let p = i as f64 * tu as f64 / den as f64;
-            let a = (p as usize).min(y.len() - 1);
-            let f = (p - a as f64) as f32;
-            y[a] + (y[(a + 1).min(y.len() - 1)] - y[a]) * f
+            let dau = (p - nua).ceil().max(0.0) as usize;
+            let cuoi = ((p + nua).floor() as usize).min(x.len() - 1);
+            let (mut tong, mut trong_so) = (0f64, 0f64);
+            for (k, v) in x.iter().enumerate().take(cuoi + 1).skip(dau) {
+                let d = p - k as f64;
+                let t = PI * cat * d;
+                let sinc = if t.abs() < 1e-9 { 1.0 } else { t.sin() / t };
+                let u = PI * d / nua;
+                let h = sinc * (0.42 + 0.5 * u.cos() + 0.08 * (2.0 * u).cos());
+                tong += h * *v as f64;
+                trong_so += h;
+            }
+            (tong / trong_so.max(1e-9)) as f32
         })
         .collect()
 }
@@ -199,7 +200,40 @@ fn bo_lang(x: &[f32], sr: u32) -> Vec<f32> {
     ra
 }
 
-/// Giọng mẫu sạch từ đoạn [bat_dau, ket_thuc] giây (ket_thuc <= 0 = hết file). Mono 24 kHz, tối đa 20 giây.
+/// Đoạn người dùng chọn → (giây bắt đầu, giây kết thúc). `ket_thuc` <= 0 = lấy 8 giây kể từ
+/// `bat_dau` (hoặc tới hết file). Đoạn dài hơn 8 giây bị từ chối để nghe đúng thứ model dùng.
+pub fn doan_chon(bat_dau: f64, ket_thuc: f64, tong: f64) -> Result<(f64, f64)> {
+    let a = bat_dau.max(0.0);
+    if a >= tong {
+        bail!("giây bắt đầu vượt quá độ dài file ({tong:.1} giây)");
+    }
+    if ket_thuc <= 0.0 {
+        return Ok((a, (a + GIAY_TOI_DA).min(tong)));
+    }
+    if ket_thuc <= a {
+        bail!("giây kết thúc phải lớn hơn giây bắt đầu");
+    }
+    let b = ket_thuc.min(tong);
+    if b - a > GIAY_TOI_DA + 0.05 {
+        bail!(
+            "đoạn chọn dài {:.1} giây – tối đa {GIAY_TOI_DA:.0} giây (model bỏ phần sau)",
+            b - a
+        );
+    }
+    Ok((a, b))
+}
+
+/// Đoạn gốc đã chọn, chưa xử lý: (mẫu, tần số, giây bắt đầu, giây kết thúc).
+pub fn cat_doan_goc(p: &Path, bat_dau: f64, ket_thuc: f64) -> Result<(Vec<f32>, u32, f64, f64)> {
+    let (x, sr) = doc_nguon(p)?;
+    let (a, b) = doan_chon(bat_dau, ket_thuc, x.len() as f64 / sr as f64)?;
+    let i = ((a * sr as f64) as usize).min(x.len());
+    let j = ((b * sr as f64) as usize).min(x.len());
+    Ok((x[i..j].to_vec(), sr, a, b))
+}
+
+/// Giọng mẫu sạch từ đoạn [bat_dau, ket_thuc] giây (ket_thuc <= 0 = hết file). Mono 48 kHz,
+/// giữ tối đa 8 giây tiếng nói đầu tiên.
 pub fn chuan_bi(x: &[f32], sr: u32, bat_dau: f64, ket_thuc: f64) -> Result<Vec<f32>> {
     let a = ((bat_dau.max(0.0) * sr as f64) as usize).min(x.len());
     let b = if ket_thuc > bat_dau {
@@ -210,13 +244,14 @@ pub fn chuan_bi(x: &[f32], sr: u32, bat_dau: f64, ket_thuc: f64) -> Result<Vec<f
     if b <= a {
         bail!("đoạn cắt trống – kiểm tra giây bắt đầu / kết thúc");
     }
+    let b = b.min(a + (GIAY_XU_LY * sr as f64) as usize);
     let mut y = doi_tan_so(&x[a..b], sr, TAN_SO);
     loc_cao(&mut y, TAN_SO, 70.0);
     let mut y = bo_lang(&y, TAN_SO);
     if (y.len() as f64) < 1.5 * TAN_SO as f64 {
-        bail!("đoạn có tiếng nói quá ngắn (cần ít nhất ~3 giây, tốt nhất 6–15 giây rõ tiếng, không nhạc nền)");
+        bail!("đoạn có tiếng nói quá ngắn (cần ít nhất ~3 giây, tốt nhất 6–8 giây rõ tiếng, không nhạc nền)");
     }
-    y.truncate(20 * TAN_SO as usize);
+    y.truncate((GIAY_TOI_DA * TAN_SO as f64) as usize);
     let r = rms(&y);
     if r > 1e-5 {
         let g = (RMS_DICH / r) as f32;
@@ -232,14 +267,21 @@ pub fn chuan_bi(x: &[f32], sr: u32, bat_dau: f64, ket_thuc: f64) -> Result<Vec<f
     Ok(y)
 }
 
+/// Giọng mẫu sạch từ đoạn người dùng chọn trong file. → (mẫu, giây bắt đầu, giây kết thúc).
+pub fn chuan_bi_doan(p: &Path, bat_dau: f64, ket_thuc: f64) -> Result<(Vec<f32>, f64, f64)> {
+    let (x, sr, a, b) = cat_doan_goc(p, bat_dau, ket_thuc)?;
+    Ok((chuan_bi(&x, sr, 0.0, 0.0)?, a, b))
+}
+
 pub fn thong_ke(y: &[f32]) -> (f64, f64) {
     (y.len() as f64 / TAN_SO as f64, rms(y))
 }
 
-/// Đọc câu `chu` bằng giọng mẫu này (VieNeu). → file WAV kết quả.
+/// Đọc câu `chu` bằng giọng mẫu này (VieNeu), bật / tắt khử ồn giọng mẫu. → file WAV kết quả.
 pub fn nghe_thu(
     mau: &[f32],
     chu: &str,
+    khu_on: bool,
     dung: &AtomicBool,
     bao: &dyn Fn(&str),
 ) -> Result<Option<PathBuf>> {
@@ -259,7 +301,7 @@ pub fn nghe_thu(
         rms: RMS_DICH,
         ds: vec![("thu".into(), chu, 0.0)],
     };
-    let xong = gv::chay(&[nhom], &tam, 1.4, dung, &|_, _, s| {
+    let xong = gv::chay_tuy_chon(&[nhom], &tam, 1.4, Some(khu_on), dung, &|_, _, s| {
         bao(&format!("VieNeu đang đọc: {}", s.trim_start_matches(" • ")))
     })?;
     let ra = tam.join("ra").join("thu.wav");
@@ -553,6 +595,39 @@ mod test {
     }
 
     #[test]
+    fn doan_chon_toi_da_8_giay() {
+        assert_eq!(doan_chon(0.0, 0.0, 30.0).unwrap(), (0.0, 8.0));
+        assert_eq!(doan_chon(25.0, 0.0, 30.0).unwrap(), (25.0, 30.0));
+        assert_eq!(doan_chon(2.0, 9.5, 30.0).unwrap(), (2.0, 9.5));
+        assert_eq!(doan_chon(2.0, 99.0, 7.0).unwrap(), (2.0, 7.0));
+        assert!(doan_chon(0.0, 12.0, 30.0).is_err());
+        assert!(doan_chon(5.0, 4.0, 30.0).is_err());
+        assert!(doan_chon(31.0, 0.0, 30.0).is_err());
+    }
+
+    #[test]
+    fn giong_mau_48k_toi_da_8_giay() {
+        let y = chuan_bi(&tieng(48000, 20.0, 0.3), 48000, 0.0, 0.0).unwrap();
+        assert_eq!(y.len(), 8 * 48000);
+    }
+
+    #[test]
+    fn doi_tan_so_giu_tieng_cao_va_chong_rang_cua() {
+        let song = |sr: u32, f: f32| -> Vec<f32> {
+            (0..sr as usize)
+                .map(|i| 0.5 * (i as f32 * 2.0 * std::f32::consts::PI * f / sr as f32).sin())
+                .collect()
+        };
+        // 44,1 → 48 kHz: tiếng 15 kHz còn gần nguyên độ to
+        let y = doi_tan_so(&song(44100, 15000.0), 44100, 48000);
+        assert_eq!(y.len(), 48000);
+        assert!((rms(&y[1000..47000]) - 0.3536).abs() < 0.02, "{}", rms(&y));
+        // 96 → 48 kHz: tiếng 30 kHz (trên ngưỡng) phải bị chặn
+        let z = doi_tan_so(&song(96000, 30000.0), 96000, 48000);
+        assert!(rms(&z[1000..47000]) < 0.02, "{}", rms(&z));
+    }
+
+    #[test]
     fn tach_bo_mau_cam_xuc() {
         assert_eq!(
             tach_bo("Đức_Trí__2_gap_rut"),
@@ -593,6 +668,7 @@ mod test {
         let ra = nghe_thu(
             &y,
             "Xin chào, tôi là Kliff. Hãy cẩn thận phía trước.",
+            true,
             &dung,
             &|s| println!("{s}"),
         )
