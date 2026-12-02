@@ -368,14 +368,12 @@ pub fn thuyet_minh(
         };
         let mut ds = Vec::new();
         for &i in chi_so {
-            let (a, _, vi) = &dl[i];
+            let (a, b, vi) = &dl[i];
             let cx = phan_loai(vi);
             let chu = ap_ten(&lam_sach_loi(vi), &ten_doc);
-            let khung = dl
-                .get(i + 1)
-                .map(|n| n.0 - a - 0.05)
-                .unwrap_or(8.0)
-                .clamp(0.6, 12.0);
+            // khung = nhịp thoại gốc (hơn 25% + 0,4 s cho tiếng Việt dài hơn), không vượt quá lúc dòng sau bắt đầu
+            let gioi_han_sau = dl.get(i + 1).map(|n| n.0 - a - 0.05).unwrap_or(8.0);
+            let khung = ((b - a) * 1.25 + 0.4).min(gioi_han_sau).clamp(0.6, 12.0);
             let id = id_dong(&giong_id, cx, &chu, t);
             ds.push(json!({"id": id, "text": chu, "giay": khung, "cam_xuc": cx}));
             ids[i] = id;
@@ -383,7 +381,7 @@ pub fn thuyet_minh(
         let viec = json!({
             "che_do": "doc", "giong": preset, "ra": wav_dir.to_string_lossy(), "ds": ds,
             "bo": bo_dir.map(|d| d.to_string_lossy().into_owned()),
-            "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": 1.45,
+            "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": 1.6,
         });
         let ten_hien = match &tu_kho {
             Some(f) => format!("{f} (giọng của bạn)"),
@@ -420,7 +418,7 @@ pub fn thuyet_minh(
     let mut w = WavDai::tao(&giong_wav, tong)?;
     // mỗi dòng bắt đầu đúng lúc thoại (a); nếu dòng trước còn đang đọc thì lùi lại tối đa MAX_TRE giây
     // (không cắt cụt). Chỉ khi lùi quá MAX_TRE mới rút ngắn dòng trước.
-    const MAX_TRE: f64 = 2.5;
+    const MAX_TRE: f64 = 1.2;
     let (mut da, mut so_cat) = (0usize, 0usize);
     let mut bc: Vec<(f64, String)> = Vec::new();
     for (a, _, vi) in dong.iter().filter(|d| lam_sach_loi(&d.2).is_empty()) {

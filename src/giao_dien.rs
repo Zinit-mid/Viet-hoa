@@ -121,6 +121,8 @@ pub struct App {
     o_khoa: String,
     o_khoa_deepl: String,
     thong_bao: String,
+    /// đã đặt cỡ + vị trí cửa sổ ở lần mở đầu tiên
+    da_xep_cua_so: bool,
     bao_chuyen: Vec<String>,
     viet_hoa: crate::trang_viet_hoa::TrangVietHoa,
     clone_giong: crate::trang_clone_giong::TrangCloneGiong,
@@ -163,6 +165,7 @@ impl App {
             o_khoa: String::new(),
             o_khoa_deepl: String::new(),
             thong_bao: String::new(),
+            da_xep_cua_so: false,
             bao_chuyen,
             viet_hoa: Default::default(),
             clone_giong: Default::default(),
@@ -499,6 +502,7 @@ impl eframe::App for App {
         }
         ctx.request_repaint_after(Duration::from_millis(300));
         crate::tien_trinh::cap_nhat();
+        self.xep_cua_so(ctx);
         crate::kieu::dat_mau_vien(crate::kieu::TIM);
         crate::kieu::nen_anh_sang(ctx);
 
@@ -609,6 +613,39 @@ fn the(ui: &mut egui::Ui, tieu_de: &str, noi: impl FnOnce(&mut egui::Ui)) {
 }
 
 impl App {
+    /// Lần mở đầu: thu cửa sổ cho vừa màn hình (chừa thanh tiêu đề + thanh tác vụ) rồi đặt giữa
+    /// màn hình, để không bị tràn xuống dưới. Đang phóng to thì giữ nguyên.
+    fn xep_cua_so(&mut self, ctx: &egui::Context) {
+        if self.da_xep_cua_so {
+            return;
+        }
+        let (man, ngoai, trong, to) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.monitor_size, v.outer_rect, v.inner_rect, v.maximized)
+        });
+        let (Some(man), Some(ngoai), Some(trong)) = (man, ngoai, trong) else {
+            return; // chưa biết cỡ màn hình – thử lại khung hình sau
+        };
+        self.da_xep_cua_so = true;
+        if to == Some(true) {
+            return;
+        }
+        let vien = ngoai.size() - trong.size(); // thanh tiêu đề + viền
+        let (chua_x, chua_y) = (24.0, 56.0); // chừa cho thanh tác vụ
+        let toi_da = egui::vec2(
+            (man.x - chua_x - vien.x).max(640.0),
+            (man.y - chua_y - vien.y).max(480.0),
+        );
+        let moi = egui::vec2(trong.width().min(toi_da.x), trong.height().min(toi_da.y));
+        if moi != trong.size() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(moi));
+        }
+        let tong = moi + vien;
+        let x = ((man.x - tong.x) / 2.0).max(0.0);
+        let y = ((man.y - chua_y - tong.y) / 2.0).max(0.0);
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
+    }
+
     fn trang_dich(&mut self, ui: &mut egui::Ui) {
         ui.heading("Dịch màn hình");
         ui.label("Đọc chữ tiếng Anh trong các vùng bạn khoanh rồi hiện bản dịch tiếng Việt ở khung dịch.");

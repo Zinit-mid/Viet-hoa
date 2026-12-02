@@ -12,9 +12,9 @@ use windows::Win32::{
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
     },
     UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindow, IsWindowVisible, RegisterClassW,
-        ShowWindow, SW_HIDE, WINDOW_EX_STYLE, WM_CLOSE, WNDCLASSW, WS_CLIPCHILDREN,
-        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        BringWindowToTop, CreateWindowExW, DefWindowProcW, DestroyWindow, IsWindow,
+        IsWindowVisible, RegisterClassW, SetForegroundWindow, ShowWindow, SW_HIDE, WINDOW_EX_STYLE,
+        WM_CLOSE, WNDCLASSW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     },
 };
 
@@ -249,6 +249,11 @@ impl Player {
             }
             anyhow::bail!("Không khởi tạo được libmpv");
         }
+        // đưa cửa sổ phim lên trên cùng (không để chìm sau cửa sổ app)
+        unsafe {
+            let _ = BringWindowToTop(window);
+            let _ = SetForegroundWindow(window);
+        }
         let p = Self { api, ctx, window };
         for (k, v) in [
             ("wid", (window.0 as usize).to_string()),
@@ -257,6 +262,8 @@ impl Player {
             ("hwdec", "auto-safe".into()),
             ("keep-open", "yes".into()),
             ("sub-codepage", "UTF-8".into()),
+            ("sub-font-size", "38".into()),
+            ("sub-margin-y", "12".into()),
         ] {
             let k = CString::new(k)?;
             let v = CString::new(v)?;
@@ -292,7 +299,6 @@ impl Player {
         (rc >= 0 && n.is_finite()).then_some(n)
     }
 }
-#[derive(Default)]
 pub struct Preview {
     player: Option<Player>,
     video: Option<PathBuf>,
@@ -302,8 +308,111 @@ pub struct Preview {
     auto: bool,
     pending: bool,
     runtime_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// che chữ phụ đề tiếng Anh dính sẵn trong hình bằng dải đen (chỉ khi có phụ đề Việt)
+    pub che_bat: bool,
+    /// dải che bắt đầu ở bao nhiêu % chiều cao hình
+    pub che_tu: f32,
+    che_da: (bool, f32),
+    /// phim chờ mở khi thư viện video cài xong
+    mo_sau: Option<(PathBuf, Option<PathBuf>)>,
+}
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            player: None,
+            video: None,
+            sub: None,
+            error: String::new(),
+            delay: 0,
+            auto: false,
+            pending: false,
+            runtime_job: None,
+            che_bat: true,
+            che_tu: 86.0,
+            che_da: (false, 0.0),
+            mo_sau: None,
+        }
+    }
 }
 impl Preview {
+    /// Áp dải che chữ Anh lên hình (phụ đề Việt vẽ đè lên trên dải này).
+    fn ap_che(&mut self) {
+        let bat = self.che_bat && self.sub.is_some();
+        self.che_da = (bat, self.che_tu);
+        let Some(p) = &self.player else { return };
+        let vf = if bat {
+            let t = (self.che_tu / 100.0).clamp(0.5, 0.99);
+            format!(
+                "lavfi=[drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{:.3}:color=black:t=fill]",
+                1.0 - t
+            )
+        } else {
+            String::new()
+        };
+        if let Err(e) = p.cmd(&["set", "vf", &vf]) {
+            self.error = e.to_string();
+        }
+    }
+
+    /// Mở phim bằng trình xem của app. Thiếu thư viện video thì tự tải rồi mở; lỗi khác thì mở bằng
+    /// trình phát có sẵn trên máy.
+    pub fn mo(&mut self, p: &Path, s: Option<&Path>) {
+        self.mo_thu(p, s, true);
+    }
+
+    fn mo_thu(&mut self, p: &Path, s: Option<&Path>, cho_cai: bool) {
+        self.error.clear();
+        let loi = match self.open(p, s) {
+            Ok(()) => {
+                self.mo_sau = None;
+                return;
+            }
+            Err(e) => e,
+        };
+        if cho_cai && p.is_file() && Api::load().is_err() {
+            self.mo_sau = Some((p.to_owned(), s.map(Path::to_owned)));
+            self.bat_dau_cai();
+            self.error = "Đang tải thư viện video (chỉ lần đầu), xong sẽ tự mở phim…".into();
+            return;
+        }
+        self.error = format!("{loi} – đang mở bằng trình phát khác.");
+        crate::phu_de_phim::mo_phim(p, s);
+    }
+
+    fn bat_dau_cai(&mut self) {
+        if self.runtime_job.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.runtime_job = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(install_runtime().map_err(|e| e.to_string()));
+        });
+    }
+
+    fn poll_job(&mut self) {
+        let Some(rx) = self.runtime_job.as_ref() else {
+            return;
+        };
+        let kq = rx.try_recv();
+        let xong = match kq {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err("Tải thư viện bị gián đoạn.".to_string()),
+        };
+        self.runtime_job = None;
+        match (xong, self.mo_sau.take()) {
+            (Ok(()), Some((p, s))) => self.mo_thu(&p, s.as_deref(), false),
+            (Ok(()), None) => self.error = "Đã cài thư viện. Hãy mở video.".into(),
+            (Err(e), Some((p, s))) => {
+                self.error = format!("{e} – đang mở bằng trình phát khác.");
+                crate::phu_de_phim::mo_phim(&p, s.as_deref());
+            }
+            (Err(e), None) => self.error = e,
+        }
+    }
+
     fn open(&mut self, p: &Path, s: Option<&Path>) -> anyhow::Result<()> {
         self.player = None;
         anyhow::ensure!(p.is_file(), "Không tìm thấy video");
@@ -328,6 +437,7 @@ impl Preview {
             }
         });
         self.pending = self.sub.is_some();
+        self.ap_che();
         Ok(())
     }
     fn load_sub(&mut self) -> anyhow::Result<()> {
@@ -357,6 +467,27 @@ impl Preview {
         }
     }
     pub fn poll_close(&mut self, ctx: &egui::Context) {
+        self.poll_job();
+        if self.runtime_job.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        // nạp phụ đề ngay khi phim đã mở xong (làm ở đây để chạy cả khi mở từ trang Phụ đề phim)
+        if self.pending
+            && self
+                .player
+                .as_ref()
+                .and_then(|p| p.number("duration"))
+                .is_some()
+        {
+            self.pending = false;
+            if let Err(e) = self.load_sub() {
+                self.error = e.to_string();
+            }
+        }
+        if self.player.is_some() && self.che_da != (self.che_bat && self.sub.is_some(), self.che_tu)
+        {
+            self.ap_che();
+        }
         if let Some(p) = &self.player {
             if !unsafe { IsWindow(Some(p.window)) }.as_bool()
                 || !unsafe { IsWindowVisible(p.window) }.as_bool()
@@ -369,32 +500,12 @@ impl Preview {
         }
     }
     fn runtime_ui(&mut self, ui: &mut egui::Ui) {
-        if let Some(rx) = &self.runtime_job {
-            match rx.try_recv() {
-                Ok(result) => {
-                    self.runtime_job = None;
-                    self.error = result
-                        .err()
-                        .unwrap_or_else(|| "Đã cài thư viện. Hãy mở video.".into());
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ui.label("Đang tải và cài thư viện video…");
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(200));
-                }
-                Err(_) => {
-                    self.runtime_job = None;
-                    self.error = "Tải thư viện bị gián đoạn.".into();
-                }
-            }
+        if self.runtime_job.is_some() {
+            ui.label("Đang tải và cài thư viện video…");
+            return;
         }
-        if self.runtime_job.is_none() && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
-        {
-            let (tx, rx) = std::sync::mpsc::channel();
-            self.runtime_job = Some(rx);
-            std::thread::spawn(move || {
-                let _ = tx.send(install_runtime().map_err(|e| e.to_string()));
-            });
+        if ui.button("Tải thư viện video (chỉ cần một lần)").clicked() {
+            self.bat_dau_cai();
         }
     }
 
@@ -404,6 +515,16 @@ impl Preview {
         self.poll_close(ui.ctx());
         self.runtime_ui(ui);
         ui.checkbox(&mut self.auto, "Tự tìm phụ đề cùng tên");
+        ui.checkbox(
+            &mut self.che_bat,
+            "Che chữ phụ đề tiếng Anh dính sẵn trong phim (dải đen, chỉ khi có phụ đề Việt)",
+        );
+        if self.che_bat {
+            ui.add(
+                egui::Slider::new(&mut self.che_tu, 70.0..=97.0)
+                    .text("Dải che bắt đầu ở % chiều cao"),
+            );
+        }
         let mut open = None;
         if !ui.ctx().wants_keyboard_input() {
             if let Some(p) = &self.player {
@@ -438,22 +559,7 @@ impl Preview {
             } else {
                 None
             };
-            self.error = match self.open(&p, s) {
-                Ok(()) => String::new(),
-                Err(e) => e.to_string(),
-            };
-        }
-        if self.pending
-            && self
-                .player
-                .as_ref()
-                .and_then(|p| p.number("duration"))
-                .is_some()
-        {
-            self.pending = false;
-            if let Err(e) = self.load_sub() {
-                self.error = e.to_string();
-            }
+            self.mo(&p, s);
         }
         let mut reload = false;
         if let Some(p) = &self.player {

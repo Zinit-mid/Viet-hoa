@@ -154,3 +154,22 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Giọng mẫu lưu mono 48 kHz (trước 24 kHz), đổi tần số bằng sinc có cửa sổ; tối đa 8 giây (VieNeu v3 Turbo chỉ dùng 8 s đầu – xem `_MAX_REF_SECONDS` trong mã VieNeu). Giọng đã có trong kho không tự đổi: muốn 48 kHz phải thêm lại từ file gốc.
 - Trang Clone giọng: nghe đoạn gốc đã chọn, công tắc khử ồn (`khu_on` trong viec.json, chỉ đọc thử; lồng tiếng giữ mặc định), nghe lại 2 bản đọc thử gần nhất.
 - Chưa xác nhận sửa được lỗi giọng miền Nam đọc ra giọng Bắc. Chưa thử giao diện trên Windows.
+
+## v0.6.5 – Cửa sổ
+- Lần mở đầu `App::xep_cua_so` thu cửa sổ cho vừa màn hình (chừa thanh tác vụ) và đặt giữa màn hình; đang phóng to thì giữ nguyên. Trước đó cửa sổ 1480×880 mở lệch xuống dưới nên phần đáy (thanh trạng thái, cuối trang) tràn khỏi màn hình 3440×1440 scale 150%. Chưa thử trên Windows.
+
+## v0.6.6 – Thuyết minh nhiều giọng
+- Danh sách "người nói từng dòng" (hộp cuộn nhỏ chỉ thấy vài dòng) chuyển sang cửa sổ riêng `cua_so_nguoi_tung_dong` mở bằng nút "Chọn người nói từng dòng (N dòng)...", kéo to được. Chưa thử trên Windows.
+
+## v0.6.7 – Phụ đề phim / thuyết minh
+- Trình xem libmpv của app là mặc định: "Mở phim", mở tự động sau khi tạo phụ đề, "Mở phim thuyết minh" đều dùng `Preview::mo` (thiếu thư viện thì tự tải rồi mở; lỗi khác mới mở VLC / trình mặc định). Cửa sổ phim được đưa lên trên cùng. Việc nền mở phim qua `Tt.cho_mo`, giao diện mở ở `poll_video`.
+- Lỗi cũ: bắt đầu thuyết minh / AI soát phụ đề đặt lại `Tt` làm mất phim + phụ đề → nút Mở phim tắt, phụ đề không nạp. Nay `bat_viec_giu_phim` giữ lại.
+- Dải đen che chữ Anh dính sẵn trong phim (`Preview.che_bat/che_tu`, mpv `vf=lavfi drawbox`, chỉ khi có phụ đề Việt) và khi xuất.
+- Nút "Xuất phim ra thư mục..." (`Studio::xuat_nhanh`): ffmpeg in phụ đề Việt vào hình (libx264 crf 20), file `<tên>_vietsub.mp4`; "Xuất phim thuyết minh ra thư mục..." chép file.
+- Whisper: VAD thoáng hơn + `no_speech_threshold` 0,8 / `log_prob_threshold` -1,5 để ít thiếu dòng.
+- Thuyết minh: khung đọc = nhịp thoại gốc ×1,25 + 0,4 s (trước: tới lúc dòng sau bắt đầu), nén tối đa 1,6×, lùi tối đa 1,2 s (trước 2,5 s).
+- Chưa thử trên Windows / với phim thật; chưa nghe đánh giá độ khớp.
+
+## v0.6.8
+- Sửa: Xuất phim / Xuất và ghép video báo "Thiếu FFmpeg" vì tìm `cong_cu\ffmpeg\ffmpeg.exe`; đúng là `cong_cu\ffmpeg\bin\ffmpeg.exe` (`video_studio::tim_ffmpeg`, thử cả hai).
+- Sửa: mở phim từ trang Phụ đề phim không nạp phụ đề Việt (việc nạp `pending` chỉ chạy ở trang Video) → chuyển vào `Preview::poll_close`. Mở lại app vẫn tìm lại phim + `<phim>.srt` đã tạo (`video_hien_tai`).

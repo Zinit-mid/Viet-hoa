@@ -128,8 +128,11 @@ am = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 del raw
 if not len(am):
     raise SystemExit("khong doc duoc am thanh trong file phim")
+# VAD thoang (nguong thap, dem rong) + khong bo doan nho / kho nghe: it bi thieu dong phu de
 doan, tt = m.transcribe(am, language=cfg.get("ngon_ngu") or None, vad_filter=True,
-                        word_timestamps=True, beam_size=5, condition_on_previous_text=False)
+                        vad_parameters={"threshold": 0.3, "min_silence_duration_ms": 500, "speech_pad_ms": 400},
+                        word_timestamps=True, beam_size=5, condition_on_previous_text=False,
+                        no_speech_threshold=0.8, log_prob_threshold=-1.5)
 bao("NGON_NGU", tt.language, round(tt.duration, 1))
 ra = []
 for s in doan:

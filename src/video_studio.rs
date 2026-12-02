@@ -10,6 +10,21 @@ use std::{
     },
 };
 
+/// ffmpeg.exe của app: `cong_cu\ffmpeg\bin\ffmpeg.exe` (chuẩn), hoặc `cong_cu\ffmpeg\ffmpeg.exe`.
+fn tim_ffmpeg() -> PathBuf {
+    let g = crate::duong_dan::cong_cu().join("ffmpeg");
+    let chuan = g.join("bin").join("ffmpeg.exe");
+    if chuan.is_file() {
+        return chuan;
+    }
+    let phu = g.join("ffmpeg.exe");
+    if phu.is_file() {
+        phu
+    } else {
+        chuan
+    }
+}
+
 #[derive(Default)]
 pub struct Studio {
     files: Vec<PathBuf>,
@@ -126,6 +141,161 @@ impl Studio {
         }
         ui.label(self.status.lock().unwrap().as_str());
     }
+    /// Đang xuất phim? + dòng trạng thái.
+    pub fn trang_thai(&self) -> (bool, String) {
+        (
+            self.busy.load(Ordering::SeqCst),
+            self.status.lock().unwrap().clone(),
+        )
+    }
+
+    pub fn huy(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+
+    /// Xuất phim kèm phụ đề tiếng Việt in thẳng vào hình ra thư mục `thu_muc`.
+    /// `che` = Some(%) → phủ dải đen từ % chiều cao xuống đáy để che chữ Anh dính sẵn trong phim.
+    pub fn xuat_nhanh(
+        &self,
+        video: &std::path::Path,
+        srt: &std::path::Path,
+        che: Option<f32>,
+        thu_muc: PathBuf,
+    ) {
+        if self.busy.load(Ordering::SeqCst) {
+            return;
+        }
+        let (video, srt) = (video.to_owned(), srt.to_owned());
+        let (busy, cancel, status) = (self.busy.clone(), self.cancel.clone(), self.status.clone());
+        cancel.store(false, Ordering::SeqCst);
+        busy.store(true, Ordering::SeqCst);
+        *status.lock().unwrap() = "Đang chuẩn bị xuất phim…".into();
+        std::thread::spawn(move || {
+            let kq = (|| -> anyhow::Result<PathBuf> {
+                let exe = tim_ffmpeg();
+                anyhow::ensure!(exe.is_file(), "Thiếu FFmpeg: {}", exe.display());
+                anyhow::ensure!(video.is_file(), "Không thấy file phim");
+                let tam = crate::duong_dan::du_lieu().join("tam").join("xuat_phim");
+                let _ = std::fs::remove_dir_all(&tam);
+                std::fs::create_dir_all(&tam)?;
+                std::fs::copy(&srt, tam.join("sub.srt"))?;
+                std::fs::create_dir_all(&thu_muc)?;
+                let ten: String = video
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "phim".into())
+                    .chars()
+                    .map(|c| {
+                        if c.is_alphanumeric() || " _-()[]".contains(c) {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let mut out = thu_muc.join(format!("{ten}_vietsub.mp4"));
+                let mut n = 2;
+                while out.exists() {
+                    out = thu_muc.join(format!("{ten}_vietsub_{n}.mp4"));
+                    n += 1;
+                }
+                let mut vf = String::new();
+                if let Some(t) = che {
+                    let t = (t / 100.0).clamp(0.5, 0.99);
+                    vf += &format!(
+                        "drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{:.3}:color=black:t=fill,",
+                        1.0 - t
+                    );
+                }
+                vf += "subtitles=sub.srt:force_style='FontName=Arial,FontSize=15,Outline=1.5,Shadow=0,MarginV=6,Alignment=2'";
+                let mut cmd = Command::new(exe);
+                cmd.creation_flags(0x08000000)
+                    .current_dir(&tam)
+                    .args([
+                        "-nostdin",
+                        "-y",
+                        "-v",
+                        "error",
+                        "-progress",
+                        "pipe:1",
+                        "-nostats",
+                        "-i",
+                    ])
+                    .arg(&video)
+                    .args(["-map", "0:v:0", "-map", "0:a?", "-vf", &vf])
+                    .args([
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "20",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                        "-movflags",
+                        "+faststart",
+                    ])
+                    .arg(&out)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                let mut child = cmd.spawn()?;
+                let (o, e) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+                let st = status.clone();
+                let doc_o = std::thread::spawn(move || {
+                    use std::io::BufRead;
+                    for l in std::io::BufReader::new(o).lines().map_while(Result::ok) {
+                        if let Some(v) = l.strip_prefix("out_time_us=") {
+                            if let Ok(us) = v.trim().parse::<u64>() {
+                                let s = us / 1_000_000;
+                                *st.lock().unwrap() = format!(
+                                    "Đang xuất phim… đã xong {:02}:{:02}:{:02} phim (có thể mất vài phút)",
+                                    s / 3600,
+                                    s / 60 % 60,
+                                    s % 60
+                                );
+                            }
+                        }
+                    }
+                });
+                let doc_e = std::thread::spawn(move || {
+                    use std::io::Read;
+                    let mut s = String::new();
+                    let _ = std::io::BufReader::new(e).read_to_string(&mut s);
+                    s
+                });
+                let ket = loop {
+                    if let Some(s) = child.try_wait()? {
+                        break s;
+                    }
+                    if cancel.load(Ordering::SeqCst) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = std::fs::remove_file(&out);
+                        anyhow::bail!("Đã hủy xuất phim.");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                };
+                let _ = doc_o.join();
+                let log = doc_e.join().unwrap_or_default();
+                let _ = std::fs::remove_dir_all(&tam);
+                if !ket.success() {
+                    let _ = std::fs::remove_file(&out);
+                    anyhow::bail!("FFmpeg lỗi: {}", log.trim());
+                }
+                Ok(out)
+            })();
+            *status.lock().unwrap() = match kq {
+                Ok(p) => format!("Đã xuất phim: {}", p.display()),
+                Err(e) => format!("Lỗi: {e}"),
+            };
+            busy.store(false, Ordering::SeqCst);
+        });
+    }
+
     fn start(&self, files: Vec<PathBuf>, sub: Option<PathBuf>, merge: bool) {
         let ext = if self.mp4 { "mp4" } else { "mkv" };
         let name = format!("video.{ext}");
@@ -159,9 +329,7 @@ impl Studio {
         *status.lock().unwrap() = "Đang xử lý video…".into();
         std::thread::spawn(move || {
             let result = (|| -> anyhow::Result<()> {
-                let exe = crate::duong_dan::cong_cu()
-                    .join("ffmpeg")
-                    .join("ffmpeg.exe");
+                let exe = tim_ffmpeg();
                 anyhow::ensure!(exe.is_file(), "Thiếu FFmpeg: {}", exe.display());
                 let mut cmd = Command::new(exe);
                 cmd.creation_flags(0x08000000)
