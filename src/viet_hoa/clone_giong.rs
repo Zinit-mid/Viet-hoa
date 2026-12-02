@@ -20,6 +20,10 @@ pub const GIAY_TOI_DA: f64 = 8.0;
 const GIAY_XU_LY: f64 = 120.0;
 const RMS_DICH: f64 = 0.08;
 
+/// API dùng bởi luồng clone khi cần quét toàn bộ nguồn để tìm mẫu tốt nhất.
+/// Giữ mẫu ở 48 kHz cho các API VieNeu và kho giọng hiện có.
+pub(crate) mod mau_tu_dong;
+
 /// Thư mục kho giọng: thư mục `giong_rieng` đã có trên các ổ, nếu chưa có thì tạo cạnh dữ liệu app.
 pub fn kho_giong() -> PathBuf {
     for o in "GFEDCHIJK".chars() {

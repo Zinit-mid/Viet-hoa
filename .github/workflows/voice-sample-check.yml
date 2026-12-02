@@ -1,0 +1,42 @@
+name: Voice Sample Windows checks
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/voice-sample-core/**'
+      - 'src/viet_hoa/clone_giong.rs'
+      - 'src/viet_hoa/clone_giong/**'
+      - '.github/workflows/voice-sample-check.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice-sample:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test voice extraction and preview API
+        run: cargo test --locked -p voice-sample-core
+      - name: Build Windows playback probe
+        run: cargo build --locked --release -p voice-sample-core --example preview_smoke
+      - name: Check playback on the runner
+        shell: pwsh
+        run: |
+          & target/release/examples/preview_smoke.exe
+          $status = $LASTEXITCODE
+          if ($status -eq 2) {
+            "Thiết bị âm thanh mặc định không khả dụng trên runner. Hãy dùng artifact để thử qua thiết bị thật." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          if ($status -ne 0) { exit $status }
+          "Đã kiểm tra điều khiển phát qua thiết bị âm thanh mặc định của runner." >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VietHoa-preview-smoke-Windows
+          path: target/release/examples/preview_smoke.exe
+          retention-days: 3
+          if-no-files-found: error
