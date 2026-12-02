@@ -796,11 +796,16 @@ fn gio_ass(t: &str) -> Option<String> {
 pub struct Che {
     /// chữ Anh nằm từ bao nhiêu % chiều cao hình (từ trên xuống) tới đáy hình
     pub tu: f32,
+    /// chế độ nhanh: AI dò chữ rồi chỉ xử lý khung có chữ (mặc định: xử lý mọi khung)
+    pub nhanh: bool,
 }
 
 impl Default for Che {
     fn default() -> Self {
-        Self { tu: 70.0 }
+        Self {
+            tu: 70.0,
+            nhanh: false,
+        }
     }
 }
 

@@ -211,3 +211,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Người dùng hỏi cách nhanh hơn xóa chữ AI: phim có phụ đề Anh RỜI trong file thì tách ra dịch, bỏ đường Anh. `phu_de_phim.rs`: `tach_phu_de_anh` chạy ffprobe lấy các đường phụ đề, chọn đường tiếng Anh dạng chữ (subrip/ass/ssa/mov_text/webvtt; dạng ảnh PGS/VobSub không dùng), ffmpeg `-map 0:N -c:s srt` ra `phu_de_anh_trong_phim.srt`, `doc_srt` đọc (bỏ thẻ `<i>`/`{\an8}`, gộp dòng). Từ 20 dòng trở lên thì `tai_va_nghe` dùng luôn, bỏ bước Whisper; không có thì nghe bằng AI như cũ.
 - Đường phụ đề Anh trong file không hiện ở trình phát (phụ đề Việt được chọn chính) và không đi vào phim xuất / thuyết minh (chỉ lấy `0:v:0` và âm thanh).
 - Phim in chữ thẳng vào hình (hard sub) vẫn phải dùng AI xóa chữ.
+
+## v0.6.17
+- Người dùng chọn thêm "chế độ nhanh" cho xóa chữ AI (xếp trên 0.6.16). Công tắc trong khối "XÓA PHỤ ĐỀ TIẾNG ANH…" (`Che.nhanh`, lưu `che_chu_anh.json`): bật thì chạy video-subtitle-remover với `--inpaint-mode sttn-det` (dò chữ bằng Paddle trên CPU rồi chỉ vẽ lại khung có chữ), tắt thì `sttn-auto` (mọi khung, chậm hơn nhưng chắc). Chưa đo thật trên máy người dùng: phim thử là 22 phút, 41.202 khung, `sttn-auto` ~12 khung/giây ≈ 1 giờ.
