@@ -627,21 +627,22 @@ fn gio_ass(t: &str) -> Option<String> {
 
 /// Cách che chữ tiếng Anh dính sẵn trong hình phim.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Che {
-    /// dải che bắt đầu ở bao nhiêu % chiều cao hình (từ trên xuống)
+    /// vùng tìm chữ Anh bắt đầu ở bao nhiêu % chiều cao hình (từ trên xuống)
     pub tu: f32,
-    /// dải che kết thúc ở bao nhiêu % chiều cao hình
+    /// vùng tìm chữ Anh kết thúc ở bao nhiêu % chiều cao hình
     pub den: f32,
-    /// true = làm nhòe + tối (giống nền phim), false = dải đen đặc
-    pub mo: bool,
+    /// 0 = chỉ xóa nét chữ (phần phim còn lại giữ nguyên), 1 = làm nhòe cả dải, 2 = dải đen
+    pub kieu: u8,
 }
 
 impl Default for Che {
     fn default() -> Self {
         Self {
-            tu: 78.0,
-            den: 97.0,
-            mo: true,
+            tu: 70.0,
+            den: 98.0,
+            kieu: 0,
         }
     }
 }
@@ -655,7 +656,7 @@ impl Che {
     }
 
     fn tep() -> PathBuf {
-        duong_dan::file_du_lieu("che_phu_de.json")
+        duong_dan::file_du_lieu("che_chu_anh.json")
     }
 
     /// Đọc cài đặt che đã lưu (lần trước người dùng chỉnh).
@@ -718,18 +719,33 @@ Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,
     o
 }
 
-/// Bộ lọc ffmpeg che chữ Anh trong dải `che`: cắt đúng dải đó, làm nhòe thật mạnh + tối đi rồi đặt lại
-/// chỗ cũ (chữ biến mất hẳn, nền vẫn giống phim); hoặc tô dải đen đặc. Không dùng scale2ref (bản
-/// FFmpeg mới đã bỏ) nên chạy được cả trong trình xem (mpv) lẫn khi xuất phim.
+/// Bộ lọc ffmpeg bỏ chữ Anh trong vùng `che`.
+/// - kiểu 0 (mặc định): chỉ xóa NÉT CHỮ. Tìm điểm sáng (chữ phụ đề trắng/vàng) nằm sát điểm tối (viền
+///   chữ), nới rộng vài điểm ảnh thành mặt nạ, rồi tô lại chỗ đó bằng màu nền xung quanh (làm mờ có
+///   chuẩn hóa: chỉ lấy điểm ngoài mặt nạ). Phần phim không có chữ giữ nguyên, vùng trắng lớn (áo,
+///   tường) không bị đụng vì không có viền tối.
+/// - kiểu 1: làm nhòe + tối cả dải. Kiểu 2: dải đen.
+///
+/// Không dùng scale2ref (FFmpeg mới đã bỏ) nên chạy được cả trong trình xem (mpv) lẫn khi xuất phim.
 pub fn loc_che(che: &Che) -> String {
     let (t, d) = che.ti_le();
     let h = d - t;
-    if che.mo {
-        format!(
+    match che.kieu {
+        1 => format!(
             "split[m][b];[b]crop=iw:ih*{h:.3}:0:ih*{t:.3},gblur=sigma=28:steps=4,eq=brightness=-0.22:saturation=0.5[c];[m][c]overlay=0:main_h*{t:.3}"
-        )
-    } else {
-        format!("drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{h:.3}:color=black:t=fill")
+        ),
+        2 => format!("drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{h:.3}:color=black:t=fill"),
+        _ => format!(
+            "split=2[a][v];[v]crop=iw:ih*{h:.3}:0:ih*{t:.3},format=gbrp,split=2[img][b];\
+[b]format=gray,split=2[g1][g2];\
+[g1]lut=y='if(gt(val\\,190)\\,255\\,0)'[br];\
+[g2]erosion,erosion,erosion,erosion,lut=y='if(lt(val\\,80)\\,255\\,0)'[dk];\
+[br][dk]blend=all_mode=multiply,dilation,dilation,dilation,dilation,dilation,dilation,dilation,dilation,split=2[mk][mk2];\
+[mk2]negate,format=gbrp,split=2[inv][inv2];\
+[img][inv]blend=all_mode=multiply,gblur=sigma=14[num];[inv2]gblur=sigma=14[den];\
+[num][den]blend=all_mode=divide[est];[mk]gblur=sigma=2[ma];[est][ma]alphamerge[xoa];\
+[a][xoa]overlay=0:main_h*{t:.3}"
+        ),
     }
 }
 
@@ -752,16 +768,18 @@ mod ass_tests {
     fn loc_che_dung_dai() {
         let c = Che::default();
         let l = loc_che(&c);
-        assert!(l.contains("crop=iw:ih*0.190:0:ih*0.780"));
-        assert!(l.contains("overlay=0:main_h*0.780"));
+        assert!(l.contains("crop=iw:ih*0.280:0:ih*0.700"));
+        assert!(l.contains("overlay=0:main_h*0.700"));
+        assert!(l.contains("lut=y='if(gt(val\\,190)\\,255\\,0)'"));
         assert!(!l.contains("scale2ref"));
-        let den = loc_che(&Che { mo: false, ..c });
-        assert!(den.starts_with("drawbox=x=0:y=ih*0.780"));
+        assert!(loc_che(&Che { kieu: 1, ..c }).contains("gblur=sigma=28"));
+        let den = loc_che(&Che { kieu: 2, ..c });
+        assert!(den.starts_with("drawbox=x=0:y=ih*0.700"));
         // dải ngược / quá mỏng vẫn hợp lệ
         let (t, d) = Che {
             tu: 95.0,
             den: 80.0,
-            mo: true,
+            kieu: 0,
         }
         .ti_le();
         assert!(d - t >= 0.029);

@@ -624,11 +624,12 @@ impl TrangPhuDePhim {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(300));
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let rong = (ui.available_width() - 180.0).clamp(160.0, 560.0);
             ui.add_enabled(
                 !ban,
                 egui::TextEdit::singleline(&mut self.nguon)
-                    .desired_width(560.0)
+                    .desired_width(rong)
                     .hint_text("link phim hoặc đường dẫn file..."),
             );
             if ui
@@ -667,7 +668,7 @@ impl TrangPhuDePhim {
             );
         }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if crate::kieu::nut_tien_do(
                 ui,
                 "phu_de_phim",
@@ -808,7 +809,7 @@ impl TrangPhuDePhim {
                     let _ = std::fs::write(crate::thuyet_minh::tep_ten_doc(), &self.ten_doc);
                 }
             });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if crate::kieu::nut_tien_do(
                         ui,
                         "phu_de_phim",
