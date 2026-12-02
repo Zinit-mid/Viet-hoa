@@ -172,3 +172,4 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 
 ## v0.6.8
 - Sửa: Xuất phim / Xuất và ghép video báo "Thiếu FFmpeg" vì tìm `cong_cu\ffmpeg\ffmpeg.exe`; đúng là `cong_cu\ffmpeg\bin\ffmpeg.exe` (`video_studio::tim_ffmpeg`, thử cả hai).
+- Sửa: mở phim từ trang Phụ đề phim không nạp phụ đề Việt (việc nạp `pending` chỉ chạy ở trang Video) → chuyển vào `Preview::poll_close`. Mở lại app vẫn tìm lại phim + `<phim>.srt` đã tạo (`video_hien_tai`).

@@ -217,7 +217,13 @@ impl TrangPhuDePhim {
             .phim
             .clone()
             .or_else(|| source.is_file().then_some(source));
-        (video, t.srt.clone())
+        let srt = t.srt.clone().or_else(|| {
+            video
+                .as_ref()
+                .map(|v| v.with_extension("srt"))
+                .filter(|s| s.is_file())
+        });
+        (video, srt)
     }
     pub fn poll_video(&mut self, ctx: &egui::Context) {
         let cho = self.tt.lock().unwrap().cho_mo.take();
@@ -598,6 +604,13 @@ impl TrangPhuDePhim {
                 t.thu_muc.clone(),
                 t.phim_tm.clone(),
             )
+        };
+        // sau khi mở lại app: lấy phim + phụ đề .srt cùng tên đã tạo trước đó
+        let (phim, srt) = if phim.is_none() || srt.is_none() {
+            let (v, s) = self.video_hien_tai();
+            (phim.or(v), srt.or(s))
+        } else {
+            (phim, srt)
         };
         if ban {
             ui.ctx()

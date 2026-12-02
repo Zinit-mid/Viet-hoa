@@ -471,6 +471,19 @@ impl Preview {
         if self.runtime_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
+        // nạp phụ đề ngay khi phim đã mở xong (làm ở đây để chạy cả khi mở từ trang Phụ đề phim)
+        if self.pending
+            && self
+                .player
+                .as_ref()
+                .and_then(|p| p.number("duration"))
+                .is_some()
+        {
+            self.pending = false;
+            if let Err(e) = self.load_sub() {
+                self.error = e.to_string();
+            }
+        }
         if self.player.is_some() && self.che_da != (self.che_bat && self.sub.is_some(), self.che_tu)
         {
             self.ap_che();
@@ -547,18 +560,6 @@ impl Preview {
                 None
             };
             self.mo(&p, s);
-        }
-        if self.pending
-            && self
-                .player
-                .as_ref()
-                .and_then(|p| p.number("duration"))
-                .is_some()
-        {
-            self.pending = false;
-            if let Err(e) = self.load_sub() {
-                self.error = e.to_string();
-            }
         }
         let mut reload = false;
         if let Some(p) = &self.player {
