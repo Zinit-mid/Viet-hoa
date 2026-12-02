@@ -154,12 +154,13 @@ impl Studio {
     }
 
     /// Xuất phim kèm phụ đề tiếng Việt in thẳng vào hình ra thư mục `thu_muc`.
-    /// `che` = Some(%) → phủ dải đen từ % chiều cao xuống đáy để che chữ Anh dính sẵn trong phim.
+    /// `che` = Some(..) → che hẳn chữ Anh dính sẵn trong phim ở dải đó và đặt chữ Việt vào dải.
+    /// Phim đã thuyết minh cũng xuất qua đây để có đủ giọng Việt + phụ đề Việt.
     pub fn xuat_nhanh(
         &self,
         video: &std::path::Path,
         srt: &std::path::Path,
-        che: Option<f32>,
+        che: Option<crate::phu_de_phim::Che>,
         thu_muc: PathBuf,
     ) {
         if self.busy.load(Ordering::SeqCst) {
@@ -181,7 +182,7 @@ impl Studio {
                 let srt_txt = std::fs::read_to_string(&srt)?;
                 std::fs::write(
                     tam.join("sub.ass"),
-                    crate::phu_de_phim::srt_sang_ass(&srt_txt, None),
+                    crate::phu_de_phim::srt_sang_ass(&srt_txt, che.map(|c| c.ti_le().1 * 100.0)),
                 )?;
                 std::fs::create_dir_all(&thu_muc)?;
                 let ten: String = video
@@ -204,7 +205,7 @@ impl Studio {
                     n += 1;
                 }
                 let vf = match che {
-                    Some(t) => format!("{},subtitles=sub.ass", crate::phu_de_phim::loc_che(t)),
+                    Some(c) => format!("{},subtitles=sub.ass", crate::phu_de_phim::loc_che(&c)),
                     None => "subtitles=sub.ass".to_string(),
                 };
                 let mut cmd = Command::new(exe);

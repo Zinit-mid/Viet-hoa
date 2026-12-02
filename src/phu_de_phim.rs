@@ -625,21 +625,67 @@ fn gio_ass(t: &str) -> Option<String> {
     Some(format!("{h}:{m:02}:{sec:02}.{cs:02}"))
 }
 
-/// Đổi .srt sang .ass; nếu `che` = Some(% chiều cao) thì vẽ thêm dải đen từ mức đó xuống đáy
-/// để che chữ tiếng Anh dính sẵn trong hình (dải nằm dưới chữ Việt).
-pub fn srt_sang_ass(srt: &str, che: Option<f32>) -> String {
-    let mut o = String::from(
+/// Cách che chữ tiếng Anh dính sẵn trong hình phim.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Che {
+    /// dải che bắt đầu ở bao nhiêu % chiều cao hình (từ trên xuống)
+    pub tu: f32,
+    /// dải che kết thúc ở bao nhiêu % chiều cao hình
+    pub den: f32,
+    /// true = làm nhòe + tối (giống nền phim), false = dải đen đặc
+    pub mo: bool,
+}
+
+impl Default for Che {
+    fn default() -> Self {
+        Self {
+            tu: 78.0,
+            den: 97.0,
+            mo: true,
+        }
+    }
+}
+
+impl Che {
+    /// (từ, đến) dạng tỉ lệ 0..1, đã kẹp hợp lệ, dải cao ít nhất 3%.
+    pub fn ti_le(&self) -> (f32, f32) {
+        let tu = (self.tu / 100.0).clamp(0.3, 0.97);
+        let den = (self.den / 100.0).clamp(tu + 0.03, 1.0);
+        (tu, den)
+    }
+
+    fn tep() -> PathBuf {
+        duong_dan::file_du_lieu("che_phu_de.json")
+    }
+
+    /// Đọc cài đặt che đã lưu (lần trước người dùng chỉnh).
+    pub fn doc() -> Self {
+        std::fs::read(Self::tep())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn luu(&self) {
+        if let Ok(b) = serde_json::to_vec(self) {
+            let _ = std::fs::write(Self::tep(), b);
+        }
+    }
+}
+
+/// Đổi .srt sang .ass. `day` = Some(% chiều cao) → đáy chữ Việt nằm ở mức đó (đặt chữ Việt vào giữa
+/// dải che chữ Anh); None = sát đáy hình như bình thường.
+pub fn srt_sang_ass(srt: &str, day: Option<f32>) -> String {
+    let le = match day {
+        Some(d) => ((1.0 - (d / 100.0).clamp(0.5, 1.0)) * 288.0 + 3.0).round() as i32,
+        None => 4,
+    };
+    let mut o = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
 [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1.2,0,2,10,10,4,1\n\n\
+Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1.2,0,2,10,10,{le},1\n\n\
 [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
     );
-    if let Some(t) = che {
-        let y = (t / 100.0).clamp(0.5, 0.99) * 288.0;
-        o += &format!(
-            "Dialogue: 0,0:00:00.00,9:59:59.00,Default,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\bord0\\shad0}}m 0 {y:.0} l 384 {y:.0} 384 288 0 288{{\\p0}}\n"
-        );
-    }
     let text = srt.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     for kh in text.split("\n\n") {
         let dong: Vec<&str> = kh
@@ -672,15 +718,19 @@ Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,
     o
 }
 
-/// Bộ lọc ffmpeg che chữ Anh: lấy dải hình ngay phía trên mức `t`% chiều cao, kéo giãn phủ xuống đáy
-/// rồi làm mờ, nên nền giống môi trường xung quanh (không phải khung đen). Kết thúc bằng bộ lọc `overlay`.
-pub fn loc_che(t: f32) -> String {
-    let t = (t / 100.0).clamp(0.5, 0.97);
-    format!(
-        "split[m][b];[b]crop=iw:ih*0.03:0:ih*{:.3}[c];[c][m]scale2ref=w=main_w:h=main_h*{:.3}[s][m2];[s]gblur=sigma=10[s2];[m2][s2]overlay=0:main_h*{t:.3}",
-        t - 0.03,
-        1.0 - t
-    )
+/// Bộ lọc ffmpeg che chữ Anh trong dải `che`: cắt đúng dải đó, làm nhòe thật mạnh + tối đi rồi đặt lại
+/// chỗ cũ (chữ biến mất hẳn, nền vẫn giống phim); hoặc tô dải đen đặc. Không dùng scale2ref (bản
+/// FFmpeg mới đã bỏ) nên chạy được cả trong trình xem (mpv) lẫn khi xuất phim.
+pub fn loc_che(che: &Che) -> String {
+    let (t, d) = che.ti_le();
+    let h = d - t;
+    if che.mo {
+        format!(
+            "split[m][b];[b]crop=iw:ih*{h:.3}:0:ih*{t:.3},gblur=sigma=28:steps=4,eq=brightness=-0.22:saturation=0.5[c];[m][c]overlay=0:main_h*{t:.3}"
+        )
+    } else {
+        format!("drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{h:.3}:color=black:t=fill")
+    }
 }
 
 #[cfg(test)]
@@ -688,14 +738,32 @@ mod ass_tests {
     use super::*;
 
     #[test]
-    fn srt_sang_ass_co_dai_che_va_loi_thoai() {
+    fn srt_sang_ass_dung_le_va_loi_thoai() {
         let srt = "\u{feff}1\n00:00:01,500 --> 00:00:03,250\nXin chào\nbạn {x}\n\n2\n00:01:00,000 --> 00:01:02,000\nHai\n";
-        let a = srt_sang_ass(srt, Some(86.0));
-        assert!(a.contains("\\p1"));
-        assert!(a.contains("m 0 248 l 384 248 384 288 0 288"));
+        let a = srt_sang_ass(srt, Some(97.0));
+        assert!(a.contains(",2,10,10,12,1"));
         assert!(a.contains("Dialogue: 1,0:00:01.50,0:00:03.25,Default,,0,0,0,,Xin chào\\Nbạn (x)"));
         assert!(a.contains("Dialogue: 1,0:01:00.00,0:01:02.00,Default,,0,0,0,,Hai"));
-        assert!(!srt_sang_ass(srt, None).contains("\\p1"));
-        assert!(loc_che(86.0).contains("overlay=0:main_h*0.860"));
+        assert!(srt_sang_ass(srt, None).contains(",2,10,10,4,1"));
+        assert!(!a.contains("\\p1"));
+    }
+
+    #[test]
+    fn loc_che_dung_dai() {
+        let c = Che::default();
+        let l = loc_che(&c);
+        assert!(l.contains("crop=iw:ih*0.190:0:ih*0.780"));
+        assert!(l.contains("overlay=0:main_h*0.780"));
+        assert!(!l.contains("scale2ref"));
+        let den = loc_che(&Che { mo: false, ..c });
+        assert!(den.starts_with("drawbox=x=0:y=ih*0.780"));
+        // dải ngược / quá mỏng vẫn hợp lệ
+        let (t, d) = Che {
+            tu: 95.0,
+            den: 80.0,
+            mo: true,
+        }
+        .ti_le();
+        assert!(d - t >= 0.029);
     }
 }

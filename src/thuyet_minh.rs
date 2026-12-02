@@ -43,6 +43,8 @@ pub struct Tuy {
     pub nguoi: Vec<String>,
     /// người nói → giọng ("Thiện Minh" dựng sẵn hoặc "kho:<tên file>")
     pub giong_nguoi: std::collections::HashMap<String, String>,
+    /// dời cả giọng thuyết minh (giây): âm = đọc sớm hơn, dương = muộn hơn
+    pub lech: f64,
 }
 
 /// Bảng "cách đọc tên riêng" của người dùng: mỗi dòng `Tên => cách viết để đọc` (vd `Jess => Giét`).
@@ -280,9 +282,37 @@ pub struct KetQua {
     pub bao_cao: PathBuf,
 }
 
-fn id_dong(g: &str, cx: &str, chu: &str, t: &Tuy) -> String {
+/// nén nhịp tối đa khi câu Việt dài hơn khung thoại gốc
+const TOI_DA_NEN: f64 = 1.75;
+
+/// Khung thời gian cho một câu: đúng nhịp thoại gốc (+0,3 s), không lấn sang câu sau.
+fn khung_doc(a: f64, b: f64, bat_dau_sau: Option<f64>) -> f64 {
+    let gioi_han_sau = bat_dau_sau.map(|n| n - a - 0.05).unwrap_or(8.0);
+    ((b - a) + 0.3).min(gioi_han_sau).clamp(0.6, 12.0)
+}
+
+/// Thời điểm bắt đầu đọc: đúng lúc thoại (+ lệch người dùng chọn); câu trước còn đọc thì chờ,
+/// nhưng không trễ quá `MAX_TRE` (quá thì cắt đuôi câu trước) để giọng không trôi chậm dần.
+const MAX_TRE: f64 = 0.5;
+fn luc_doc(a: f64, lech: f64, het_truoc: f64) -> f64 {
+    let goc = (a + lech).max(0.0);
+    goc.max(het_truoc + 0.05).min(goc + MAX_TRE)
+}
+
+/// Bỏ khoảng lặng ở đầu đoạn giọng (giữ 30 ms) để câu bật lên đúng lúc.
+fn bo_lang_dau(x: Vec<f32>) -> Vec<f32> {
+    let dau = x.iter().position(|v| v.abs() > 0.02).unwrap_or(0);
+    let giu = (SR as usize * 3 / 100).min(dau);
+    if dau > giu {
+        x[dau - giu..].to_vec()
+    } else {
+        x
+    }
+}
+
+fn id_dong(g: &str, cx: &str, chu: &str, t: &Tuy, khung: f64) -> String {
     let k = format!(
-        "{g}|{cx}|{chu}|{}|{}|{:.2}",
+        "{g}|{cx}|{chu}|{}|{}|{:.2}|{khung:.1}|{TOI_DA_NEN}",
         t.theo_cam_xuc, t.nhan_nha, t.cuong_do
     );
     format!("{:x}", md5::compute(k.as_bytes()))[..12].to_string()
@@ -371,17 +401,16 @@ pub fn thuyet_minh(
             let (a, b, vi) = &dl[i];
             let cx = phan_loai(vi);
             let chu = ap_ten(&lam_sach_loi(vi), &ten_doc);
-            // khung = nhịp thoại gốc (hơn 25% + 0,4 s cho tiếng Việt dài hơn), không vượt quá lúc dòng sau bắt đầu
-            let gioi_han_sau = dl.get(i + 1).map(|n| n.0 - a - 0.05).unwrap_or(8.0);
-            let khung = ((b - a) * 1.25 + 0.4).min(gioi_han_sau).clamp(0.6, 12.0);
-            let id = id_dong(&giong_id, cx, &chu, t);
+            // khung = nhịp thoại gốc, không vượt quá lúc dòng sau bắt đầu (câu dài thì nén nhịp)
+            let khung = khung_doc(*a, *b, dl.get(i + 1).map(|n| n.0));
+            let id = id_dong(&giong_id, cx, &chu, t, khung);
             ds.push(json!({"id": id, "text": chu, "giay": khung, "cam_xuc": cx}));
             ids[i] = id;
         }
         let viec = json!({
             "che_do": "doc", "giong": preset, "ra": wav_dir.to_string_lossy(), "ds": ds,
             "bo": bo_dir.map(|d| d.to_string_lossy().into_owned()),
-            "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": 1.6,
+            "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": TOI_DA_NEN,
         });
         let ten_hien = match &tu_kho {
             Some(f) => format!("{f} (giọng của bạn)"),
@@ -416,9 +445,8 @@ pub fn thuyet_minh(
     let tong = (dai.max(cuoi) * SR as f64) as u64;
     let giong_wav = tm.join("thuyet_minh").join("giong.wav");
     let mut w = WavDai::tao(&giong_wav, tong)?;
-    // mỗi dòng bắt đầu đúng lúc thoại (a); nếu dòng trước còn đang đọc thì lùi lại tối đa MAX_TRE giây
-    // (không cắt cụt). Chỉ khi lùi quá MAX_TRE mới rút ngắn dòng trước.
-    const MAX_TRE: f64 = 1.2;
+    // mỗi dòng bắt đầu đúng lúc thoại (a); nếu dòng trước còn đang đọc thì lùi lại tối đa MAX_TRE giây.
+    // Chỉ khi lùi quá MAX_TRE mới rút ngắn dòng trước.
     let (mut da, mut so_cat) = (0usize, 0usize);
     let mut bc: Vec<(f64, String)> = Vec::new();
     for (a, _, vi) in dong.iter().filter(|d| lam_sach_loi(&d.2).is_empty()) {
@@ -451,12 +479,12 @@ pub fn thuyet_minh(
             ));
             continue;
         };
-        let x = if ts == SR {
+        let x = bo_lang_dau(if ts == SR {
             x
         } else {
             wwise::chuan_hoa(&x, ts, 0.0)
-        };
-        let bd = a.max(het_truoc + 0.08).min(a + MAX_TRE);
+        });
+        let bd = luc_doc(*a, t.lech, het_truoc);
         if let Some((vt, mut xs, idx)) = truoc.take() {
             let toi_da = ((bd * SR as f64) as i64 - vt as i64).max(0) as usize;
             if xs.len() > toi_da && toi_da > 1500 {
@@ -612,12 +640,32 @@ mod test {
             tu_kho: None,
             nguoi: Vec::new(),
             giong_nguoi: Default::default(),
+            lech: 0.0,
         };
         assert_ne!(
-            id_dong("a", "buon", "x", &t),
-            id_dong("a", "gap_rut", "x", &t)
+            id_dong("a", "buon", "x", &t, 1.0),
+            id_dong("a", "gap_rut", "x", &t, 1.0)
         );
-        assert_eq!(id_dong("a", "buon", "x", &t).len(), 12);
+        assert_ne!(
+            id_dong("a", "buon", "x", &t, 1.0),
+            id_dong("a", "buon", "x", &t, 2.0)
+        );
+        assert_eq!(id_dong("a", "buon", "x", &t, 1.0).len(), 12);
+    }
+
+    #[test]
+    fn nhip_khop_thoai() {
+        // câu sau sát nút: khung không lấn sang
+        assert!((khung_doc(10.0, 12.0, Some(12.5)) - 2.3).abs() < 1e-9);
+        assert!((khung_doc(10.0, 12.0, Some(12.1)) - 2.05).abs() < 1e-9);
+        // đọc đúng lúc thoại, câu trước còn dài thì trễ tối đa 0,5 s – không trôi vài giây
+        assert_eq!(luc_doc(10.0, 0.0, 0.0), 10.0);
+        assert!((luc_doc(10.0, 0.0, 10.2) - 10.25).abs() < 1e-9);
+        assert_eq!(luc_doc(10.0, 0.0, 14.0), 10.5);
+        assert_eq!(luc_doc(10.0, -0.3, 0.0), 9.7);
+        let mut x = vec![0.0f32; 4800];
+        x.push(0.5);
+        assert_eq!(bo_lang_dau(x).len(), 1441);
     }
 
     struct Bc;
@@ -657,6 +705,7 @@ mod test {
             tu_kho: std::env::var("KHO").ok(),
             nguoi: Vec::new(),
             giong_nguoi: Default::default(),
+            lech: 0.0,
         };
         let kq = thuyet_minh(
             v.phim.as_ref().map(|p| p.duong_dan.as_path()).unwrap(),
