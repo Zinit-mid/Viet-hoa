@@ -615,7 +615,7 @@ impl TrangPhuDePhim {
 
     pub fn ve(&mut self, ui: &mut egui::Ui) {
         ui.heading("Phụ đề phim");
-        ui.label("• Dán link phim (YouTube và đa số trang video) hoặc chọn file phim trên máy.\n• App tải phim về, AI nghe lời thoại, dịch sang tiếng Việt và tạo phụ đề KHỚP TỪNG CÂU.\n• Phim 2 tiếng mất khoảng 5–15 phút. Xong app tự mở phim kèm phụ đề tiếng Việt.\n• Không dùng được cho Netflix / Disney+ (có khóa bản quyền).");
+        ui.label("• Dán link phim (YouTube và đa số trang video) hoặc chọn file phim trên máy.\n• App tải phim về, AI nghe lời thoại, dịch sang tiếng Việt và tạo phụ đề KHỚP TỪNG CÂU.\n• Phim có sẵn phụ đề tiếng Anh RỜI trong file (mkv…): app tách ra dịch luôn, không cần nghe, chỉ mất vài giây.\n• Phim không có thì AI nghe lời thoại: phim 2 tiếng mất khoảng 5–15 phút. Xong app tự mở phim kèm phụ đề tiếng Việt.\n• Không dùng được cho Netflix / Disney+ (có khóa bản quyền).");
         ui.add_space(8.0);
         let (ban, tb, loi, xong, tien, phim, srt, thu_muc, phim_tm) = {
             let t = self.tt.lock().unwrap();

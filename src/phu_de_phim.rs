@@ -467,8 +467,18 @@ impl ViecPhim {
         if !self.dong.is_empty() {
             return Ok(());
         }
-        bao("Đang nạp AI nghe tiếng...");
         let phim = self.phim.clone().unwrap();
+        // Phim có sẵn phụ đề tiếng Anh dạng chữ (rời): dùng luôn, khỏi nghe bằng AI
+        if let Ok(Some(dong)) = tach_phu_de_anh(&phim.duong_dan, &self.tm) {
+            bao(&format!(
+                "Phim có sẵn phụ đề tiếng Anh rời ({} dòng) – dùng luôn, bỏ bước nghe bằng AI.",
+                dong.len()
+            ));
+            self.dong = dong;
+            self.ngon_ngu = Some("en".into());
+            return Ok(());
+        }
+        bao("Đang nạp AI nghe tiếng...");
         let cfg = serde_json::json!({"nguon": phim.duong_dan.to_string_lossy(), "mo_hinh": "large-v3-turbo",
             "ngon_ngu": ngon_ngu, "ra": self.tm.join("chu_goc.json").to_string_lossy()});
         let mut kq = self.chay_py(cfg.clone(), dung, bao, tien_do)?;
@@ -542,6 +552,161 @@ impl ViecPhim {
     pub fn thu_muc_phim(&self) -> PathBuf {
         self.tm.clone()
     }
+}
+
+// ===== Phụ đề tiếng Anh RỜI nằm sẵn trong file phim (mkv / mp4): tách ra dịch, khỏi nghe bằng AI =====
+
+/// Đường phụ đề trong file phim.
+#[derive(Debug, PartialEq, Clone)]
+pub struct LuongPhuDe {
+    /// số thứ tự đường (dùng với `-map 0:N`)
+    pub chi_so: u32,
+    pub dinh_dang: String,
+    pub ngon_ngu: String,
+}
+
+/// Dạng chữ (dịch được). Dạng ảnh như PGS / VobSub thì không.
+fn la_dang_chu(dinh_dang: &str) -> bool {
+    matches!(
+        dinh_dang,
+        "subrip" | "srt" | "ass" | "ssa" | "mov_text" | "webvtt" | "text" | "subviewer"
+    )
+}
+
+/// Đọc đầu ra `ffprobe -show_entries stream=index,codec_name:stream_tags=language -of csv=p=0`.
+pub fn doc_luong_phu_de(ra: &str) -> Vec<LuongPhuDe> {
+    ra.lines()
+        .filter_map(|l| {
+            let mut t = l.trim().split(',');
+            let chi_so = t.next()?.trim().parse().ok()?;
+            let dinh_dang = t.next()?.trim().to_lowercase();
+            let ngon_ngu = t.next().unwrap_or("").trim().to_lowercase();
+            Some(LuongPhuDe {
+                chi_so,
+                dinh_dang,
+                ngon_ngu,
+            })
+        })
+        .collect()
+}
+
+/// Đường phụ đề tiếng Anh dạng chữ đầu tiên.
+pub fn chon_phu_de_anh(ds: &[LuongPhuDe]) -> Option<&LuongPhuDe> {
+    ds.iter().find(|l| {
+        la_dang_chu(&l.dinh_dang) && matches!(l.ngon_ngu.as_str(), "eng" | "en" | "english")
+    })
+}
+
+fn gio_srt(t: &str) -> Option<f64> {
+    let (hms, ms) = t.trim().split_once([',', '.'])?;
+    let mut it = hms.split(':');
+    let h: f64 = it.next()?.trim().parse().ok()?;
+    let m: f64 = it.next()?.trim().parse().ok()?;
+    let s: f64 = it.next()?.trim().parse().ok()?;
+    let ms: f64 = format!("{:0<3}", ms.trim()).get(..3)?.parse().ok()?;
+    Some(h * 3600.0 + m * 60.0 + s + ms / 1000.0)
+}
+
+/// Bỏ thẻ `<i>`, `{\an8}`… trong một dòng phụ đề.
+fn bo_the(s: &str) -> String {
+    let (mut ra, mut trong) = (String::new(), 0u8);
+    for c in s.chars() {
+        match (c, trong) {
+            ('<', 0) | ('{', 0) => trong = if c == '<' { 1 } else { 2 },
+            ('>', 1) | ('}', 2) => trong = 0,
+            (_, 0) => ra.push(c),
+            _ => {}
+        }
+    }
+    ra
+}
+
+/// Đọc nội dung .srt → các dòng (bắt đầu, kết thúc, chữ một dòng).
+pub fn doc_srt(txt: &str) -> Vec<Dong> {
+    let txt = txt.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut ra = Vec::new();
+    for kh in txt.split("\n\n") {
+        let dong: Vec<&str> = kh
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        let Some(i) = dong.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
+        let Some((a, b)) = dong[i].split_once("-->") else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            gio_srt(a),
+            gio_srt(b.split_whitespace().next().unwrap_or("")),
+        ) else {
+            continue;
+        };
+        let chu = dong[i + 1..]
+            .iter()
+            .map(|l| bo_the(l))
+            .collect::<Vec<_>>()
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if chu.chars().any(char::is_alphanumeric) && b > a {
+            ra.push((a, b, chu));
+        }
+    }
+    ra
+}
+
+/// Tìm trong file phim đường phụ đề tiếng Anh dạng chữ và tách ra → các dòng.
+/// Không có (hoặc chỉ có dạng ảnh) thì `Ok(None)`.
+pub fn tach_phu_de_anh(phim: &Path, thu_muc: &Path) -> Result<Option<Vec<Dong>>> {
+    let ffmpeg = crate::video_studio::tim_ffmpeg();
+    let mut c = Command::new(ffmpeg.with_file_name("ffprobe.exe"));
+    c.args([
+        "-v",
+        "error",
+        "-select_streams",
+        "s",
+        "-show_entries",
+        "stream=index,codec_name:stream_tags=language",
+        "-of",
+        "csv=p=0",
+    ])
+    .arg(phim)
+    .stdin(Stdio::null())
+    .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    let o = c.output()?;
+    let ds = doc_luong_phu_de(&String::from_utf8_lossy(&o.stdout));
+    let Some(l) = chon_phu_de_anh(&ds) else {
+        return Ok(None);
+    };
+    let ra = thu_muc.join("phu_de_anh_trong_phim.srt");
+    let _ = std::fs::remove_file(&ra);
+    let mut c = Command::new(&ffmpeg);
+    c.args(["-nostdin", "-y", "-v", "error", "-i"])
+        .arg(phim)
+        .args(["-map", &format!("0:{}", l.chi_so), "-c:s", "srt"])
+        .arg(&ra)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    if !c.status()?.success() || !ra.is_file() {
+        return Ok(None);
+    }
+    let dong = doc_srt(&std::fs::read_to_string(&ra)?);
+    // quá ít dòng thì không phải phụ đề cả phim (vd chỉ có đường "forced")
+    Ok((dong.len() >= 20).then_some(dong))
 }
 
 #[derive(Default)]
@@ -716,5 +881,33 @@ mod ass_tests {
         assert!(a.contains("Dialogue: 1,0:01:00.00,0:01:02.00,Default,,0,0,0,,Hai"));
         assert!(srt_sang_ass(srt, None).contains(",2,10,10,4,1"));
         assert!(!a.contains("\\p1"));
+    }
+}
+
+#[cfg(test)]
+mod phu_de_roi_tests {
+    use super::*;
+
+    #[test]
+    fn chon_phu_de_anh_dang_chu() {
+        let ds = doc_luong_phu_de("2,hdmv_pgs_subtitle,eng\n3,subrip,vie\n4,ass,eng\n5,subrip\n");
+        assert_eq!(ds.len(), 4);
+        assert_eq!(ds[3].ngon_ngu, "");
+        assert_eq!(chon_phu_de_anh(&ds).map(|l| l.chi_so), Some(4));
+        assert_eq!(
+            chon_phu_de_anh(&doc_luong_phu_de("2,dvd_subtitle,eng\n")),
+            None
+        );
+        assert_eq!(chon_phu_de_anh(&doc_luong_phu_de("")), None);
+    }
+
+    #[test]
+    fn doc_srt_bo_the_va_gop_dong() {
+        let srt = "\u{feff}1\r\n00:00:01,500 --> 00:00:03,250\r\n<i>Hello</i>\r\n{\\an8}there\r\n\r\n2\r\n00:01:00,000 --> 00:01:02,000\r\n♪ ♪\r\n\r\n3\n01:00:00,100 --> 01:00:01,000\nBye\n";
+        let d = doc_srt(srt);
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0], (1.5, 3.25, "Hello there".to_string()));
+        assert!((d[1].0 - 3600.1).abs() < 1e-6);
+        assert_eq!(d[1].2, "Bye");
     }
 }
