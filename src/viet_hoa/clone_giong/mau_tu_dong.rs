@@ -1,8 +1,9 @@
 //! Điểm tích hợp mẫu giọng tự động của Việt Hóa.
 //! Các hàm đồng bộ gọi từ tác vụ nền, giống luồng clone giọng thủ công.
-#![allow(dead_code)] // API core dùng khi nối điều khiển vào trang Clone giọng.
+#![allow(dead_code)] // Giữ các API xử lý lô và phát nền cho các luồng gọi khác.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use voice_sample_core::{
     self as core, BatchError, BatchJob, BatchProgress, Config, ExtractError, ExtractResult,
 };
@@ -24,8 +25,12 @@ pub fn cau_hinh() -> Config {
     }
 }
 
-pub fn chuan_bi(nguon: &Path, wav: &Path) -> Result<ExtractResult, ExtractError> {
-    core::extract_best_voice_sample(nguon, wav, &cau_hinh())
+pub fn chuan_bi(
+    nguon: &Path,
+    wav: &Path,
+    dung: &AtomicBool,
+) -> Result<ExtractResult, ExtractError> {
+    core::extract_best_voice_sample_cancellable(nguon, wav, &cau_hinh(), dung)
 }
 
 pub fn chuan_bi_hang_loat(

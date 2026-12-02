@@ -13,7 +13,10 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 use thiserror::Error;
@@ -85,6 +88,8 @@ pub struct ExtractResult {
 
 #[derive(Debug, Error)]
 pub enum ExtractError {
+    #[error("Đã hủy chọn mẫu tự động")]
+    Cancelled,
     #[error("Cấu hình không hợp lệ ({0})")]
     InvalidConfig(&'static str),
     #[error("Không đọc được tệp đầu vào {path}: {source}")]
@@ -134,10 +139,34 @@ pub fn extract_best_voice_sample(
     config: &Config,
 ) -> Result<ExtractResult, ExtractError> {
     config.validate()?;
-    extract(input.as_ref(), output.as_ref(), config)
+    extract(input.as_ref(), output.as_ref(), config, None)
 }
 
-fn extract(input: &Path, output: &Path, config: &Config) -> Result<ExtractResult, ExtractError> {
+/// Stop decoding when the caller sets the cancellation flag.
+pub fn extract_best_voice_sample_cancellable(
+    input: impl AsRef<Path>,
+    output: impl AsRef<Path>,
+    config: &Config,
+    cancel: &AtomicBool,
+) -> Result<ExtractResult, ExtractError> {
+    config.validate()?;
+    extract(input.as_ref(), output.as_ref(), config, Some(cancel))
+}
+
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), ExtractError> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(ExtractError::Cancelled);
+    }
+    Ok(())
+}
+
+fn extract(
+    input: &Path,
+    output: &Path,
+    config: &Config,
+    cancel: Option<&AtomicBool>,
+) -> Result<ExtractResult, ExtractError> {
+    check_cancel(cancel)?;
     let output_path = std::path::absolute(output).map_err(|source| ExtractError::Output {
         path: output.into(),
         source,
@@ -171,7 +200,8 @@ fn extract(input: &Path, output: &Path, config: &Config) -> Result<ExtractResult
         return Err(ExtractError::SameInputAndOutput(output_path));
     }
 
-    let best = decode::scan(&input_path, config)?;
+    let best = decode::scan(&input_path, config, cancel)?;
+    check_cancel(cancel)?;
     wav::write_atomic(&output_path, config.sample_rate, &best.samples).map_err(|source| {
         ExtractError::Output {
             path: output_path.clone(),
@@ -259,7 +289,7 @@ where
         jobs.par_iter()
             .enumerate()
             .map(|(job_index, job)| {
-                let result = extract(&job.input_path, &job.output_path, config);
+                let result = extract(&job.input_path, &job.output_path, config, None);
                 let mut completed = completed
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner());

@@ -125,21 +125,57 @@ impl TrangCloneGiong {
         });
     }
 
+    fn tu_chon_mau(&self, nguon: PathBuf) {
+        self.nen(move |c, dung| {
+            {
+                let mut g = c.lock().unwrap();
+                g.thong_bao = "Đang quét âm thanh để tìm đoạn giọng rõ nhất...".into();
+                g.mau = None;
+                g.mau_mo_ta.clear();
+            }
+            let kq = (|| -> anyhow::Result<_> {
+                let tam = tempfile::tempdir()?;
+                let mau = cg::mau_tu_dong::chuan_bi(&nguon, &tam.path().join("mau.wav"), dung)?;
+                let am = cg::mau_tu_dong::doc_mau(&mau)?;
+                Ok((mau.start_sec, mau.duration_sec, am))
+            })();
+            let mut g = c.lock().unwrap();
+            if dung.load(Ordering::SeqCst) {
+                g.thong_bao = "Đã hủy chọn mẫu tự động.".into();
+                return;
+            }
+            match kq {
+                Ok((a, dai, am)) => {
+                    let b = a + dai;
+                    let ten = nguon
+                        .file_name()
+                        .unwrap_or(nguon.as_os_str())
+                        .to_string_lossy();
+                    g.mau_mo_ta = format!("{ten}, giây {a:.2}–{b:.2} ({dai:.2} giây)");
+                    g.thong_bao = "Đã tự chọn mẫu. Bấm Nghe mẫu đã xử lý để kiểm tra.".into();
+                    g.mau = Some(am);
+                }
+                Err(e) => g.thong_bao = format!("Lỗi: {e}"),
+            }
+        });
+    }
+
     pub fn ve(&mut self, ui: &mut egui::Ui) {
         ui.heading("Clone giọng");
-        ui.label("Chọn file ghi âm (đoạn 6–8 giây tiếng rõ, không nhạc nền) > cắt, bỏ lặng, mono 48 kHz, lọc 70 Hz, chuẩn hóa độ to > nghe thử bằng VieNeu > lưu vào kho giọng > gán cho nhân vật từng game.");
+        ui.label("Chọn tệp ghi âm hoặc video. Bạn có thể tự chọn đoạn giọng rõ nhất hoặc cắt theo mốc, sau đó nghe thử và lưu vào kho giọng.");
         ui.add_space(8.0);
         let cho_phat = self.c.lock().unwrap().cho_phat.take();
         if let Some(p) = cho_phat {
             giong_doc::phat_wav(&p);
         }
-        let (ban, tb, co_mau, mau_tk) = {
+        let (ban, tb, co_mau, mau_tk, mau_mo_ta) = {
             let c = self.c.lock().unwrap();
             (
                 c.dang_ban,
                 c.thong_bao.clone(),
                 c.mau.is_some(),
                 c.mau.as_ref().map(|m| cg::thong_ke(m)),
+                c.mau_mo_ta.clone(),
             )
         };
         if ban {
@@ -169,6 +205,17 @@ impl TrangCloneGiong {
                     }
                 }
             });
+            let nguon = self.nguon.trim().trim_matches('"');
+            if crate::kieu::nut_tien_do(
+                ui,
+                "clone_giong",
+                "Tự chọn mẫu 8 giây",
+                "Đang tìm mẫu",
+                crate::kieu::CAM,
+                !ban && !nguon.is_empty(),
+            ) {
+                self.tu_chon_mau(PathBuf::from(nguon));
+            }
             ui.horizontal(|ui| {
                 ui.label("Từ giây");
                 ui.add(
@@ -261,6 +308,9 @@ impl TrangCloneGiong {
         });
 
         the(ui, "2. NGHE THỬ", |ui| {
+            if co_mau {
+                ui.label(RichText::new(mau_mo_ta).small());
+            }
             if let Some((s, _)) = mau_tk {
                 if s < 5.0 {
                     ui.label(
@@ -351,7 +401,7 @@ impl TrangCloneGiong {
             }
             if crate::viet_hoa::giong_vieneu::tim_vieneu().is_none() {
                 ui.label(
-                    RichText::new("Không thấy app VieNeu (bản GPU) – cần để nghe thử.")
+                    RichText::new("Cần VieNeu (bản GPU) để đọc câu thử bằng giọng mẫu.")
                         .color(Color32::YELLOW),
                 );
             }
