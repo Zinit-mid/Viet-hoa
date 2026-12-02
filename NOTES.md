@@ -160,3 +160,12 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 
 ## v0.6.6 – Thuyết minh nhiều giọng
 - Danh sách "người nói từng dòng" (hộp cuộn nhỏ chỉ thấy vài dòng) chuyển sang cửa sổ riêng `cua_so_nguoi_tung_dong` mở bằng nút "Chọn người nói từng dòng (N dòng)...", kéo to được. Chưa thử trên Windows.
+
+## v0.6.7 – Phụ đề phim / thuyết minh
+- Trình xem libmpv của app là mặc định: "Mở phim", mở tự động sau khi tạo phụ đề, "Mở phim thuyết minh" đều dùng `Preview::mo` (thiếu thư viện thì tự tải rồi mở; lỗi khác mới mở VLC / trình mặc định). Cửa sổ phim được đưa lên trên cùng. Việc nền mở phim qua `Tt.cho_mo`, giao diện mở ở `poll_video`.
+- Lỗi cũ: bắt đầu thuyết minh / AI soát phụ đề đặt lại `Tt` làm mất phim + phụ đề → nút Mở phim tắt, phụ đề không nạp. Nay `bat_viec_giu_phim` giữ lại.
+- Dải đen che chữ Anh dính sẵn trong phim (`Preview.che_bat/che_tu`, mpv `vf=lavfi drawbox`, chỉ khi có phụ đề Việt) và khi xuất.
+- Nút "Xuất phim ra thư mục..." (`Studio::xuat_nhanh`): ffmpeg in phụ đề Việt vào hình (libx264 crf 20), file `<tên>_vietsub.mp4`; "Xuất phim thuyết minh ra thư mục..." chép file.
+- Whisper: VAD thoáng hơn + `no_speech_threshold` 0,8 / `log_prob_threshold` -1,5 để ít thiếu dòng.
+- Thuyết minh: khung đọc = nhịp thoại gốc ×1,25 + 0,4 s (trước: tới lúc dòng sau bắt đầu), nén tối đa 1,6×, lùi tối đa 1,2 s (trước 2,5 s).
+- Chưa thử trên Windows / với phim thật; chưa nghe đánh giá độ khớp.
