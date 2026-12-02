@@ -363,6 +363,73 @@ fn phan_tram(d: &str) -> Option<f32> {
     so.parse().ok()
 }
 
+/// Thời gian còn lại và tốc độ trong dòng tiến độ của tqdm:
+/// `  1%|▏ | 400/39600 [20:00<32:40:00,  0.33frame/s]` → ("32:40:00", "0.33").
+fn con_lai(d: &str) -> Option<(String, String)> {
+    let a = d.rfind('[')?;
+    let (_, sau) = d[a + 1..].split_once('<')?;
+    let (con, toc) = sau.split_once(',')?;
+    let toc = toc.trim().trim_end_matches(']');
+    let toc = toc
+        .strip_suffix("frame/s")
+        .or_else(|| toc.strip_suffix("it/s"))?;
+    let con = con.trim();
+    (!con.is_empty() && con != "?").then(|| (con.to_string(), toc.trim().to_string()))
+}
+
+const KIEM_TRA_GPU: &str = "try:\n import torch\n if torch.cuda.is_available():\n  print('CUDA', torch.cuda.get_device_name(0))\n else:\n  print('CPU torch', torch.__version__, 'cuda', torch.version.cuda)\nexcept Exception as e:\n print('LOI', e)\n";
+
+/// PyTorch có dùng được card NVIDIA không: Ok(tên card) hoặc Err(lý do).
+fn kiem_tra_gpu() -> Result<std::result::Result<String, String>> {
+    let mut c = Command::new(python());
+    let o = an(&mut c)
+        .args(["-c", KIEM_TRA_GPU])
+        .current_dir(thu_muc())
+        .env("PYTHONIOENCODING", "utf-8")
+        .env_remove("PYTHONPATH")
+        .env_remove("PYTHONHOME")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()?;
+    let ra = String::from_utf8_lossy(&o.stdout);
+    let dong = ra.lines().last().unwrap_or("").trim().to_string();
+    Ok(match dong.strip_prefix("CUDA ") {
+        Some(ten) => Ok(ten.to_string()),
+        None if dong.is_empty() => Err("Python không chạy được".into()),
+        None => Err(dong),
+    })
+}
+
+/// Bảo đảm AI chạy trên card đồ họa: thiếu thì cài lại PyTorch bản CUDA; vẫn không được thì báo lỗi
+/// (chạy bằng CPU quá chậm: phim 22 phút mất hơn một ngày).
+fn bao_dam_gpu(dung: &AtomicBool, bao: &dyn Fn(&str)) -> Result<String> {
+    bao("Đang kiểm tra card đồ họa cho AI...");
+    if let Ok(ten) = kiem_tra_gpu()? {
+        return Ok(ten);
+    }
+    bao("AI chưa dùng được card đồ họa – đang cài lại PyTorch bản cho card NVIDIA (~2,5 GB)...");
+    pip(
+        &[
+            "torch==2.7.0",
+            "torchvision==0.22.0",
+            "--force-reinstall",
+            "--no-deps",
+            "--index-url",
+            "https://download.pytorch.org/whl/cu126",
+        ],
+        "PyTorch CUDA (~2,5 GB)",
+        dung,
+        bao,
+    )?;
+    match kiem_tra_gpu()? {
+        Ok(ten) => Ok(ten),
+        Err(ly_do) => bail!(
+            "AI không dùng được card đồ họa NVIDIA ({ly_do}). Hãy cập nhật driver NVIDIA mới nhất \
+(GeForce Experience hoặc nvidia.com) rồi bấm lại. Chạy bằng CPU thì phim 22 phút mất hơn một ngày nên app không chạy."
+        ),
+    }
+}
+
 /// Tên file phim sạch chữ đặt cạnh phim gốc.
 pub fn ten_ra(phim: &Path) -> PathBuf {
     let ten = phim
@@ -411,7 +478,8 @@ pub fn xoa(
         }
         tam.clone()
     };
-    bao("AI đang tìm và xóa chữ tiếng Anh trong từng khung hình (phim 2 tiếng có thể mất 1–3 giờ)...");
+    let card = bao_dam_gpu(dung, bao)?;
+    bao(&format!("AI đang xóa chữ tiếng Anh trên card {card}..."));
     let mut c = Command::new(python());
     c.arg("-u")
         .arg(ma_nguon().join("backend").join("main.py"))
@@ -440,6 +508,11 @@ pub fn xoa(
         }
         if let Some(p) = phan_tram(d) {
             tien(p / 100.0);
+            if let Some((con, toc)) = con_lai(d) {
+                bao(&format!(
+                    "AI đang xóa chữ tiếng Anh trên card {card}: {p:.0}% – còn khoảng {con} ({toc} khung hình/giây)"
+                ));
+            }
         }
     })?;
     let _ = std::fs::remove_file(&tam);
@@ -468,6 +541,16 @@ mod tests {
         assert_eq!(doc_kich_thuoc("1920x1080\n"), Some((1920, 1080)));
         assert_eq!(doc_kich_thuoc(""), None);
         assert!(duoi_nhan_duoc(Path::new("D:/a.MP4")));
+        assert_eq!(
+            con_lai("  1%|▏         | 400/39600 [20:00<32:40:00,  0.33frame/s]"),
+            Some(("32:40:00".into(), "0.33".into()))
+        );
+        assert_eq!(
+            con_lai(" 50%|█████     | 5/10 [00:01<00:01, 45.10it/s]"),
+            Some(("00:01".into(), "45.10".into()))
+        );
+        assert_eq!(con_lai("  0%|          | 0/10 [00:00<?, ?frame/s]"), None);
+        assert_eq!(con_lai("Loading model"), None);
         assert!(!duoi_nhan_duoc(Path::new("D:/a.ts")));
         assert!(!duoi_nhan_duoc(Path::new("D:/phim không đuôi")));
         assert_eq!(
