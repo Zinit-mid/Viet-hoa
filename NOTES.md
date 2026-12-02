@@ -174,7 +174,7 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Sửa: Xuất phim / Xuất và ghép video báo "Thiếu FFmpeg" vì tìm `cong_cu\ffmpeg\ffmpeg.exe`; đúng là `cong_cu\ffmpeg\bin\ffmpeg.exe` (`video_studio::tim_ffmpeg`, thử cả hai).
 - Sửa: mở phim từ trang Phụ đề phim không nạp phụ đề Việt (việc nạp `pending` chỉ chạy ở trang Video) → chuyển vào `Preview::poll_close`. Mở lại app vẫn tìm lại phim + `<phim>.srt` đã tạo (`video_hien_tai`).
 
-## v0.6.9
+## v0.6.10
 - Che chữ Anh dính sẵn trong phim bằng NỀN LẤY TỪ HÌNH (không phải khung đen): `phu_de_phim::loc_che` cắt dải 3% ngay trên mức `che_tu`, kéo giãn xuống đáy, làm mờ (gblur) rồi overlay. Đã thử ffmpeg thật trên ảnh mẫu.
 - Xuất phim: `-vf <loc_che>,subtitles=sub.ass`. Trình xem: `ap_che` đặt `hwdec=no` + `vf=lavfi` (đổi hwdec vì bộ lọc không ăn khi giải mã phần cứng); phụ đề srt → `tam\phu_de_xem.ass` (`srt_sang_ass`, tùy chọn dải đen vẫn còn nhưng không dùng).
 - Chưa thử trong trình xem trên Windows.
