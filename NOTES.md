@@ -157,3 +157,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 
 ## v0.6.5 – Cửa sổ
 - Lần mở đầu `App::xep_cua_so` thu cửa sổ cho vừa màn hình (chừa thanh tác vụ) và đặt giữa màn hình; đang phóng to thì giữ nguyên. Trước đó cửa sổ 1480×880 mở lệch xuống dưới nên phần đáy (thanh trạng thái, cuối trang) tràn khỏi màn hình 3440×1440 scale 150%. Chưa thử trên Windows.
+
+## v0.6.6 – Thuyết minh nhiều giọng
+- Danh sách "người nói từng dòng" (hộp cuộn nhỏ chỉ thấy vài dòng) chuyển sang cửa sổ riêng `cua_so_nguoi_tung_dong` mở bằng nút "Chọn người nói từng dòng (N dòng)...", kéo to được. Chưa thử trên Windows.
