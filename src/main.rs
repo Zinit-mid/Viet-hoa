@@ -10,6 +10,7 @@ mod dich;
 mod dich_man_hinh;
 mod duong_dan;
 mod giao_dien;
+mod gioi_tinh_giong;
 mod giong_doc;
 mod go_viet;
 mod kho_kien_thuc;
