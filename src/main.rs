@@ -21,6 +21,7 @@ mod ocr;
 mod phu_de_phim;
 mod quan_ly_chup;
 mod them_giong;
+mod thu_vien_phim;
 mod thuyet_minh;
 mod tien_trinh;
 mod trang_ban_do;
@@ -37,6 +38,7 @@ mod video_preview;
 mod video_studio;
 #[allow(dead_code)] // các giai đoạn sau (Việt hóa từng game) sẽ dùng
 mod viet_hoa;
+mod xoa_phu_de;
 
 use std::sync::mpsc::channel;
 

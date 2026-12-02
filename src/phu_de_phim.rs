@@ -625,36 +625,21 @@ fn gio_ass(t: &str) -> Option<String> {
     Some(format!("{h}:{m:02}:{sec:02}.{cs:02}"))
 }
 
-/// Cách che chữ tiếng Anh dính sẵn trong hình phim.
+/// Vùng có chữ tiếng Anh dính sẵn trong hình phim (để AI xóa chữ).
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Che {
-    /// vùng tìm chữ Anh bắt đầu ở bao nhiêu % chiều cao hình (từ trên xuống)
+    /// chữ Anh nằm từ bao nhiêu % chiều cao hình (từ trên xuống) tới đáy hình
     pub tu: f32,
-    /// vùng tìm chữ Anh kết thúc ở bao nhiêu % chiều cao hình
-    pub den: f32,
-    /// 0 = chỉ xóa nét chữ (phần phim còn lại giữ nguyên), 1 = làm nhòe cả dải, 2 = dải đen
-    pub kieu: u8,
 }
 
 impl Default for Che {
     fn default() -> Self {
-        Self {
-            tu: 70.0,
-            den: 98.0,
-            kieu: 0,
-        }
+        Self { tu: 70.0 }
     }
 }
 
 impl Che {
-    /// (từ, đến) dạng tỉ lệ 0..1, đã kẹp hợp lệ, dải cao ít nhất 3%.
-    pub fn ti_le(&self) -> (f32, f32) {
-        let tu = (self.tu / 100.0).clamp(0.3, 0.97);
-        let den = (self.den / 100.0).clamp(tu + 0.03, 1.0);
-        (tu, den)
-    }
-
     fn tep() -> PathBuf {
         duong_dan::file_du_lieu("che_chu_anh.json")
     }
@@ -674,8 +659,7 @@ impl Che {
     }
 }
 
-/// Đổi .srt sang .ass. `day` = Some(% chiều cao) → đáy chữ Việt nằm ở mức đó (đặt chữ Việt vào giữa
-/// dải che chữ Anh); None = sát đáy hình như bình thường.
+/// Đổi .srt sang .ass. `day` = Some(% chiều cao) → đáy chữ Việt nằm ở mức đó; None = sát đáy hình.
 pub fn srt_sang_ass(srt: &str, day: Option<f32>) -> String {
     let le = match day {
         Some(d) => ((1.0 - (d / 100.0).clamp(0.5, 1.0)) * 288.0 + 3.0).round() as i32,
@@ -719,36 +703,6 @@ Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,
     o
 }
 
-/// Bộ lọc ffmpeg bỏ chữ Anh trong vùng `che`.
-/// - kiểu 0 (mặc định): chỉ xóa NÉT CHỮ. Tìm điểm sáng (chữ phụ đề trắng/vàng) nằm sát điểm tối (viền
-///   chữ), nới rộng vài điểm ảnh thành mặt nạ, rồi tô lại chỗ đó bằng màu nền xung quanh (làm mờ có
-///   chuẩn hóa: chỉ lấy điểm ngoài mặt nạ). Phần phim không có chữ giữ nguyên, vùng trắng lớn (áo,
-///   tường) không bị đụng vì không có viền tối.
-/// - kiểu 1: làm nhòe + tối cả dải. Kiểu 2: dải đen.
-///
-/// Không dùng scale2ref (FFmpeg mới đã bỏ) nên chạy được cả trong trình xem (mpv) lẫn khi xuất phim.
-pub fn loc_che(che: &Che) -> String {
-    let (t, d) = che.ti_le();
-    let h = d - t;
-    match che.kieu {
-        1 => format!(
-            "split[m][b];[b]crop=iw:ih*{h:.3}:0:ih*{t:.3},gblur=sigma=28:steps=4,eq=brightness=-0.22:saturation=0.5[c];[m][c]overlay=0:main_h*{t:.3}"
-        ),
-        2 => format!("drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{h:.3}:color=black:t=fill"),
-        _ => format!(
-            "split=2[a][v];[v]crop=iw:ih*{h:.3}:0:ih*{t:.3},format=gbrp,split=2[img][b];\
-[b]format=gray,split=2[g1][g2];\
-[g1]lut=y='if(gt(val\\,190)\\,255\\,0)'[br];\
-[g2]erosion,erosion,erosion,erosion,lut=y='if(lt(val\\,80)\\,255\\,0)'[dk];\
-[br][dk]blend=all_mode=multiply,dilation,dilation,dilation,dilation,dilation,dilation,dilation,dilation,split=2[mk][mk2];\
-[mk2]negate,format=gbrp,split=2[inv][inv2];\
-[img][inv]blend=all_mode=multiply,gblur=sigma=14[num];[inv2]gblur=sigma=14[den];\
-[num][den]blend=all_mode=divide[est];[mk]gblur=sigma=2[ma];[est][ma]alphamerge[xoa];\
-[a][xoa]overlay=0:main_h*{t:.3}"
-        ),
-    }
-}
-
 #[cfg(test)]
 mod ass_tests {
     use super::*;
@@ -762,26 +716,5 @@ mod ass_tests {
         assert!(a.contains("Dialogue: 1,0:01:00.00,0:01:02.00,Default,,0,0,0,,Hai"));
         assert!(srt_sang_ass(srt, None).contains(",2,10,10,4,1"));
         assert!(!a.contains("\\p1"));
-    }
-
-    #[test]
-    fn loc_che_dung_dai() {
-        let c = Che::default();
-        let l = loc_che(&c);
-        assert!(l.contains("crop=iw:ih*0.280:0:ih*0.700"));
-        assert!(l.contains("overlay=0:main_h*0.700"));
-        assert!(l.contains("lut=y='if(gt(val\\,190)\\,255\\,0)'"));
-        assert!(!l.contains("scale2ref"));
-        assert!(loc_che(&Che { kieu: 1, ..c }).contains("gblur=sigma=28"));
-        let den = loc_che(&Che { kieu: 2, ..c });
-        assert!(den.starts_with("drawbox=x=0:y=ih*0.700"));
-        // dải ngược / quá mỏng vẫn hợp lệ
-        let (t, d) = Che {
-            tu: 95.0,
-            den: 80.0,
-            kieu: 0,
-        }
-        .ti_le();
-        assert!(d - t >= 0.029);
     }
 }

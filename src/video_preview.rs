@@ -8,15 +8,15 @@ use std::{
 };
 use windows::core::{w, PCSTR, PCWSTR};
 use windows::Win32::{
-    Foundation::{FreeLibrary, COLORREF, HMODULE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Foundation::{FreeLibrary, COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
-        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
-        GetStockObject, InvalidateRect, MonitorFromWindow, SelectObject, SetBkMode, SetTextColor,
-        BLACK_BRUSH, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT,
-        DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC,
-        MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY,
-        TRANSPARENT,
+        BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
+        CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse,
+        EndPaint, FillRect, GetMonitorInfoW, GetStockObject, InvalidateRect, MonitorFromWindow,
+        SelectObject, SetBkMode, SetTextColor, BLACK_BRUSH, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+        DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+        DT_RIGHT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
     },
     System::LibraryLoader::{
         GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
@@ -28,14 +28,17 @@ use windows::Win32::{
         VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
     },
     UI::WindowsAndMessaging::{
-        BringWindowToTop, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
-        GetWindowLongPtrW, GetWindowRect, IsWindow, IsWindowVisible, KillTimer, LoadCursorW,
-        MoveWindow, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-        ShowWindow, CS_DBLCLKS, GWL_STYLE, HWND_TOP, IDC_ARROW, SWP_FRAMECHANGED, SWP_NOZORDER,
-        SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN,
-        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
-        WM_SIZE, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-        WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+        AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+        DestroyMenu, DestroyWindow, GetClientRect, GetWindowLongPtrW, GetWindowRect, IsWindow,
+        IsWindowVisible, KillTimer, LoadCursorW, MoveWindow, RegisterClassW, SetForegroundWindow,
+        SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TrackPopupMenu,
+        CS_DBLCLKS, GWL_STYLE, HMENU, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW,
+        MF_CHECKED, MF_SEPARATOR, MF_STRING, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
+        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_CLOSE,
+        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
     },
 };
 
@@ -207,7 +210,7 @@ impl Api {
         result
     }
 }
-// ===== Cửa sổ phim + thanh điều khiển kiểu VLC vẽ ngay trong cửa sổ (không cần mở app) =====
+// ===== Cửa sổ phim + thanh điều khiển kiểu Media Player (Windows 11) vẽ ngay trong cửa sổ =====
 
 /// libmpv + một ngữ cảnh; tắt mpv khi bản sao cuối cùng bị bỏ.
 struct Core {
@@ -248,49 +251,80 @@ impl Core {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Nut {
-    Lui60,
+/// Nút trên thanh điều khiển (giống Media Player của Windows 11).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nut {
+    Tron,
+    Truoc,
     Lui10,
-    Lui3,
     Phat,
-    Toi3,
-    Toi10,
-    Toi60,
-    Dung,
-    Cham,
-    TocThuong,
-    Nhanh,
-    NhoTieng,
-    ToTieng,
-    TatTieng,
+    Toi30,
+    Sau,
+    Lap,
     PhuDe,
-    DoiTieng,
-    Chup,
+    AmLuong,
     ToanMan,
+    ThuNho,
+    Them,
 }
 
-/// (nút, chữ hiện, chữ dài nhất để tính bề rộng)
-const NUT: [(Nut, &str); 18] = [
-    (Nut::Lui60, "« 1 phút"),
-    (Nut::Lui10, "« 10 giây"),
-    (Nut::Lui3, "« 3 giây"),
-    (Nut::Phat, "Tạm dừng"),
-    (Nut::Toi3, "3 giây »"),
-    (Nut::Toi10, "10 giây »"),
-    (Nut::Toi60, "1 phút »"),
-    (Nut::Dung, "Dừng"),
-    (Nut::Cham, "Chậm"),
-    (Nut::TocThuong, "1×"),
-    (Nut::Nhanh, "Nhanh"),
-    (Nut::NhoTieng, "Nhỏ tiếng"),
-    (Nut::ToTieng, "To tiếng"),
-    (Nut::TatTieng, "Bật tiếng"),
-    (Nut::PhuDe, "Hiện phụ đề"),
-    (Nut::DoiTieng, "Đổi tiếng"),
-    (Nut::Chup, "Chụp ảnh"),
-    (Nut::ToanMan, "Thoát toàn màn hình"),
+const NHOM_GIUA: [Nut; 7] = [
+    Nut::Tron,
+    Nut::Truoc,
+    Nut::Lui10,
+    Nut::Phat,
+    Nut::Toi30,
+    Nut::Sau,
+    Nut::Lap,
 ];
+const NHOM_PHAI: [Nut; 5] = [
+    Nut::PhuDe,
+    Nut::AmLuong,
+    Nut::ToanMan,
+    Nut::ThuNho,
+    Nut::Them,
+];
+
+/// Mã biểu tượng (Segoe Fluent Icons / MDL2 Assets).
+pub fn ma_bieu_tuong(n: Nut, tt: &TrangThai) -> char {
+    match n {
+        Nut::Tron => '\u{E8B1}',
+        Nut::Truoc => '\u{E892}',
+        Nut::Lui10 => '\u{ED3C}',
+        Nut::Phat if tt.pause => '\u{E768}',
+        Nut::Phat => '\u{E769}',
+        Nut::Toi30 => '\u{ED3D}',
+        Nut::Sau => '\u{E893}',
+        Nut::Lap if tt.lap == 2 => '\u{E8ED}',
+        Nut::Lap => '\u{E8EE}',
+        Nut::PhuDe => '\u{E7F0}',
+        Nut::AmLuong if tt.mute => '\u{E74F}',
+        Nut::AmLuong => '\u{E767}',
+        Nut::ToanMan if tt.toan_man => '\u{E73F}',
+        Nut::ToanMan => '\u{E740}',
+        Nut::ThuNho if tt.thu_nho => '\u{E92D}',
+        Nut::ThuNho => '\u{E92C}',
+        Nut::Them => '\u{E712}',
+    }
+}
+
+/// Chữ gợi ý khi rê chuột / đọc cho người dùng.
+pub fn ten_nut(n: Nut) -> &'static str {
+    match n {
+        Nut::Tron => "Phát ngẫu nhiên",
+        Nut::Truoc => "Bài trước",
+        Nut::Lui10 => "Lùi 10 giây",
+        Nut::Phat => "Phát / tạm dừng (phím cách)",
+        Nut::Toi30 => "Tới 30 giây",
+        Nut::Sau => "Bài sau",
+        Nut::Lap => "Lặp lại: tắt → cả danh sách → một bài",
+        Nut::PhuDe => "Phụ đề",
+        Nut::AmLuong => "Âm lượng",
+        Nut::ToanMan => "Toàn màn hình (F)",
+        Nut::ThuNho => "Cửa sổ nhỏ nằm trên cùng",
+        Nut::Them => "Thêm: tốc độ, đổi tiếng, chụp ảnh…",
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Hcn {
@@ -313,66 +347,147 @@ impl Hcn {
     }
 }
 
-/// Bố cục thanh điều khiển (toạ độ tính từ đỉnh thanh): (thanh tua, dòng giờ, các nút, chiều cao thanh).
-/// Nút tự xuống dòng khi cửa sổ hẹp nên lúc nào cũng thấy đủ.
-fn bo_cuc(rong: i32, s: f32) -> (Hcn, Hcn, Vec<(Hcn, Nut)>, i32) {
+struct BoCuc {
+    tua: Hcn,
+    gio_trai: Hcn,
+    gio_phai: Hcn,
+    tieu_de: Hcn,
+    nut: Vec<(Hcn, Nut)>,
+    cao: i32,
+}
+
+/// Bố cục thanh điều khiển (toạ độ tính từ đỉnh thanh), giống Media Player: hàng trên là giờ + thanh
+/// tua, hàng dưới: tên phim bên trái, nhóm nút giữa, nhóm nút phải. Cửa sổ hẹp thì nhóm phải xuống
+/// hàng riêng và ẩn tên phim, nên lúc nào cũng thấy đủ nút.
+fn bo_cuc(rong: i32, s: f32) -> BoCuc {
     let p = |v: f32| (v * s).round() as i32;
-    let le = p(10.0);
-    let tua = Hcn {
+    let le = p(14.0);
+    let o_gio = p(64.0);
+    let gio_trai = Hcn {
         x: le,
-        y: p(8.0),
-        w: (rong - 2 * le).max(p(40.0)),
-        h: p(16.0),
-    };
-    let gio = Hcn {
-        x: le,
-        y: p(28.0),
-        w: (rong - 2 * le).max(p(40.0)),
+        y: p(6.0),
+        w: o_gio,
         h: p(22.0),
     };
-    let (cao_nut, cach) = (p(30.0), p(6.0));
-    let (mut x, mut y) = (le, p(54.0));
+    let gio_phai = Hcn {
+        x: rong - le - o_gio,
+        ..gio_trai
+    };
+    let tua = Hcn {
+        x: le + o_gio + p(8.0),
+        y: p(14.0),
+        w: (rong - 2 * (le + o_gio + p(8.0))).max(p(40.0)),
+        h: p(4.0),
+    };
+    // cửa sổ quá hẹp: thu nhỏ nút cho vừa (7 nút giữa = 6×40 + 52 + 6×6 = 328 điểm)
+    let k = ((rong - 2 * le) as f32 / (328.0 * s)).min(1.0);
+    let q = |v: f32| (v * s * k).floor() as i32;
+    let (nho, to) = (q(40.0), q(52.0));
+    let cach = q(6.0);
+    let rong_giua: i32 = NHOM_GIUA
+        .iter()
+        .map(|n| if *n == Nut::Phat { to } else { nho } + cach)
+        .sum::<i32>()
+        - cach;
+    let rong_phai = NHOM_PHAI.len() as i32 * (nho + cach) - cach;
+    let y1 = p(34.0);
     let mut nut = Vec::new();
-    for (n, chu) in NUT {
-        let w = p(chu.chars().count() as f32 * 7.6 + 22.0);
-        if x + w > rong - le && x > le {
-            x = le;
-            y += cao_nut + cach;
-        }
+    let mut x = (rong - rong_giua) / 2;
+    for n in NHOM_GIUA {
+        let c = if n == Nut::Phat { to } else { nho };
         nut.push((
             Hcn {
                 x,
-                y,
-                w,
-                h: cao_nut,
+                y: y1 + (to - c) / 2,
+                w: c,
+                h: c,
             },
             n,
         ));
-        x += w + cach;
+        x += c + cach;
     }
-    (tua, gio, nut, y + cao_nut + p(8.0))
+    let mot_hang = (rong - rong_giua) / 2 >= rong_phai + le + cach;
+    let (xp, yp) = if mot_hang {
+        (rong - le - rong_phai, y1 + (to - nho) / 2)
+    } else {
+        ((rong - rong_phai) / 2, y1 + to + cach)
+    };
+    for (i, n) in NHOM_PHAI.into_iter().enumerate() {
+        nut.push((
+            Hcn {
+                x: xp + i as i32 * (nho + cach),
+                y: yp,
+                w: nho,
+                h: nho,
+            },
+            n,
+        ));
+    }
+    let tieu_de_w = (rong - rong_giua) / 2 - le - p(16.0);
+    let tieu_de = Hcn {
+        x: le,
+        y: y1,
+        w: if mot_hang && tieu_de_w > p(80.0) {
+            tieu_de_w
+        } else {
+            0
+        },
+        h: to,
+    };
+    let cao = if mot_hang {
+        y1 + to + p(10.0)
+    } else {
+        yp + nho + p(10.0)
+    };
+    BoCuc {
+        tua,
+        gio_trai,
+        gio_phai,
+        tieu_de,
+        nut,
+        cao,
+    }
 }
 
-#[derive(Clone, Copy, Default)]
-struct TrangThai {
-    pos: f64,
-    dur: f64,
-    pause: bool,
-    vol: f64,
-    mute: bool,
-    speed: f64,
-    sub: bool,
+/// Trạng thái phim đang phát (đọc mỗi 250 ms).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct TrangThai {
+    pub pos: f64,
+    pub dur: f64,
+    pub pause: bool,
+    pub vol: f64,
+    pub mute: bool,
+    pub speed: f64,
+    pub sub: bool,
+    pub eof: bool,
+    pub toan_man: bool,
+    pub thu_nho: bool,
+    pub tron: bool,
+    /// 0 = không lặp, 1 = lặp cả danh sách, 2 = lặp một bài
+    pub lap: u8,
+}
+
+/// Việc cửa sổ phim nhờ `Preview` làm (cần hàng chờ / hộp chọn file).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum YeuCau {
+    Truoc,
+    Sau,
+    HetPhim,
+    NapPhuDe,
 }
 
 struct Phien {
     video: isize,
     core: Rc<Core>,
     tt: TrangThai,
-    toan_man: bool,
+    tieu_de: String,
     mpv_toan_man: bool,
     kieu_cu: isize,
     khung_cu: RECT,
+    khung_truoc_nho: RECT,
     dang_keo: bool,
+    het_da_bao: bool,
+    yeu_cau: Vec<YeuCau>,
 }
 
 thread_local! {
@@ -393,15 +508,14 @@ fn ti_le(h: HWND) -> f32 {
     }
 }
 
-/// Chiều cao thanh điều khiển theo bề rộng cửa sổ hiện tại.
+/// (rộng, cao vùng khách, cao thanh điều khiển)
 fn cao_thanh(h: HWND) -> (i32, i32, i32) {
     let mut rc = RECT::default();
     unsafe {
         let _ = GetClientRect(h, &mut rc);
     }
     let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
-    let (_, _, _, cao) = bo_cuc(w, ti_le(h));
-    (w, ht, cao.min(ht))
+    (w, ht, bo_cuc(w, ti_le(h)).cao.min(ht))
 }
 
 fn xep(h: HWND) {
@@ -415,93 +529,109 @@ fn xep(h: HWND) {
     }
 }
 
+fn khung_man_hinh(h: HWND) -> RECT {
+    let mon = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = GetMonitorInfoW(mon, &mut mi);
+    }
+    mi.rcMonitor
+}
+
+fn dat_vi_tri(h: HWND, r: RECT, sau: Option<HWND>, them: SET_WINDOW_POS_FLAGS) {
+    unsafe {
+        let _ = SetWindowPos(
+            h,
+            sau,
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_FRAMECHANGED | SWP_SHOWWINDOW | them,
+        );
+    }
+}
+
 fn dat_toan_man(h: HWND, bat: bool) {
-    let Some((dang, kieu_cu, khung_cu)) = voi_phien(|p| (p.toan_man, p.kieu_cu, p.khung_cu)) else {
+    let Some((dang, kieu_cu, khung_cu)) = voi_phien(|p| (p.tt.toan_man, p.kieu_cu, p.khung_cu))
+    else {
         return;
     };
     if dang == bat {
         return;
     }
-    unsafe {
-        if bat {
-            let kieu = GetWindowLongPtrW(h, GWL_STYLE);
-            let mut khung = RECT::default();
+    if bat {
+        let kieu = unsafe { GetWindowLongPtrW(h, GWL_STYLE) };
+        let mut khung = RECT::default();
+        unsafe {
             let _ = GetWindowRect(h, &mut khung);
-            let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-            let mut mi = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            let _ = GetMonitorInfoW(mon, &mut mi);
-            voi_phien(|p| {
-                p.toan_man = true;
-                p.kieu_cu = kieu;
-                p.khung_cu = khung;
-            });
+        }
+        voi_phien(|p| {
+            p.tt.toan_man = true;
+            p.kieu_cu = kieu;
+            p.khung_cu = khung;
+        });
+        unsafe {
             SetWindowLongPtrW(
                 h,
                 GWL_STYLE,
                 (WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN).0 as isize,
             );
-            let r = mi.rcMonitor;
-            let _ = SetWindowPos(
-                h,
-                Some(HWND_TOP),
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                SWP_FRAMECHANGED | SWP_SHOWWINDOW,
-            );
-        } else {
-            voi_phien(|p| p.toan_man = false);
-            SetWindowLongPtrW(h, GWL_STYLE, kieu_cu);
-            let r = khung_cu;
-            let _ = SetWindowPos(
-                h,
-                None,
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOZORDER,
-            );
         }
+        dat_vi_tri(h, khung_man_hinh(h), Some(HWND_TOP), SWP_NOOWNERZORDER);
+    } else {
+        voi_phien(|p| p.tt.toan_man = false);
+        unsafe {
+            SetWindowLongPtrW(h, GWL_STYLE, kieu_cu);
+        }
+        dat_vi_tri(h, khung_cu, None, SWP_NOZORDER);
     }
     xep(h);
 }
 
-fn lenh_nut(n: Nut, tt: &TrangThai) -> Vec<Vec<String>> {
-    let l = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let tua = |s: &str| vec![l(&["seek", s, "relative+exact"])];
-    match n {
-        Nut::Lui60 => tua("-60"),
-        Nut::Lui10 => tua("-10"),
-        Nut::Lui3 => tua("-3"),
-        Nut::Toi3 => tua("3"),
-        Nut::Toi10 => tua("10"),
-        Nut::Toi60 => tua("60"),
-        Nut::Phat => vec![l(&["cycle", "pause"])],
-        Nut::Dung => vec![l(&["set", "pause", "yes"]), l(&["seek", "0", "absolute"])],
-        Nut::Cham => vec![l(&[
-            "set",
-            "speed",
-            &format!("{:.2}", (tt.speed - 0.25).max(0.25)),
-        ])],
-        Nut::TocThuong => vec![l(&["set", "speed", "1"])],
-        Nut::Nhanh => vec![l(&[
-            "set",
-            "speed",
-            &format!("{:.2}", (tt.speed + 0.25).min(4.0)),
-        ])],
-        Nut::NhoTieng => vec![l(&["add", "volume", "-10"]), l(&["set", "mute", "no"])],
-        Nut::ToTieng => vec![l(&["add", "volume", "10"]), l(&["set", "mute", "no"])],
-        Nut::TatTieng => vec![l(&["cycle", "mute"])],
-        Nut::PhuDe => vec![l(&["cycle", "sub-visibility"])],
-        Nut::DoiTieng => vec![l(&["cycle", "audio"])],
-        Nut::Chup => vec![l(&["screenshot", "video"])],
-        Nut::ToanMan => Vec::new(),
+/// Cửa sổ nhỏ nằm trên cùng (như nút "mini player" của Media Player).
+fn dat_thu_nho(h: HWND, bat: bool, core: &Core) {
+    if voi_phien(|p| p.tt.toan_man).unwrap_or(false) {
+        dat_toan_man(h, false);
+        let _ = core.cmd(&["set", "fullscreen", "no"]);
+        voi_phien(|p| p.mpv_toan_man = false);
     }
+    if bat {
+        let mut cu = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(h, &mut cu);
+        }
+        let m = khung_man_hinh(h);
+        let s = ti_le(h);
+        let w = (560.0 * s) as i32;
+        let ht = (315.0 * s) as i32 + bo_cuc(w, s).cao + (40.0 * s) as i32;
+        voi_phien(|p| {
+            p.tt.thu_nho = true;
+            p.khung_truoc_nho = cu;
+        });
+        let r = RECT {
+            left: m.right - w - (24.0 * s) as i32,
+            top: m.bottom - ht - (64.0 * s) as i32,
+            right: m.right - (24.0 * s) as i32,
+            bottom: m.bottom - (64.0 * s) as i32,
+        };
+        dat_vi_tri(h, r, Some(HWND_TOPMOST), SWP_NOOWNERZORDER);
+    } else {
+        let cu = voi_phien(|p| {
+            p.tt.thu_nho = false;
+            p.khung_truoc_nho
+        })
+        .unwrap_or_default();
+        dat_vi_tri(h, cu, Some(HWND_NOTOPMOST), SWP_NOOWNERZORDER);
+    }
+    xep(h);
+}
+
+fn l(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
 }
 
 fn chay(core: &Core, ds: &[Vec<String>]) {
@@ -511,37 +641,288 @@ fn chay(core: &Core, ds: &[Vec<String>]) {
     }
 }
 
-fn bam_nut(h: HWND, n: Nut) {
-    let Some((core, tt, fs)) = voi_phien(|p| (p.core.clone(), p.tt, p.toan_man)) else {
+// ---- menu bật lên (phụ đề / âm lượng / thêm) ----
+const M_AN_PHU_DE: usize = 1;
+const M_DOI_PHU_DE: usize = 2;
+const M_NAP_PHU_DE: usize = 3;
+const M_PD_SOM: usize = 4;
+const M_PD_MUON: usize = 5;
+const M_PD_TO: usize = 6;
+const M_PD_NHO: usize = 7;
+const M_TAT_TIENG: usize = 10;
+const M_AM_LUONG: usize = 11; // 11..=18
+const M_TOC_DO: usize = 30; // 30..=37
+const M_DOI_TIENG: usize = 40;
+const M_TIENG_SOM: usize = 41;
+const M_TIENG_MUON: usize = 42;
+const M_CHUP: usize = 43;
+const M_AB: usize = 44;
+const M_TI_LE: usize = 50; // 50..=53
+const M_XOAY: usize = 55;
+const M_KHUNG_SAU: usize = 56;
+const M_KHUNG_TRUOC: usize = 57;
+const M_TREN_CUNG: usize = 58;
+
+const MUC_AM_LUONG: [u32; 8] = [10, 25, 50, 75, 100, 125, 150, 200];
+const MUC_TOC_DO: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+const MUC_TI_LE: [(&str, &str); 4] = [
+    ("Gốc", "-1"),
+    ("16:9", "16:9"),
+    ("4:3", "4:3"),
+    ("21:9", "2.35:1"),
+];
+
+fn chu_w(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+unsafe fn them_muc(m: HMENU, id: usize, chu: &str, chon: bool) {
+    let w = chu_w(chu);
+    let co = if chon {
+        MF_STRING | MF_CHECKED
+    } else {
+        MF_STRING
+    };
+    unsafe {
+        let _ = AppendMenuW(m, co, id, PCWSTR(w.as_ptr()));
+    }
+}
+
+unsafe fn them_ngan(m: HMENU) {
+    unsafe {
+        let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
+    }
+}
+
+/// Hiện menu ngay trên nút `r` (toạ độ trong cửa sổ), trả mã mục được chọn (0 = bỏ).
+fn hien_menu(h: HWND, r: &Hcn, dung_menu: impl FnOnce(HMENU)) -> usize {
+    let Ok(m) = (unsafe { CreatePopupMenu() }) else {
+        return 0;
+    };
+    dung_menu(m);
+    let (_, ht, cao) = cao_thanh(h);
+    let mut pt = POINT {
+        x: r.x,
+        y: ht - cao + r.y,
+    };
+    unsafe {
+        let _ = ClientToScreen(h, &mut pt);
+        let id = TrackPopupMenu(
+            m,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LEFTALIGN,
+            pt.x,
+            pt.y,
+            Some(0),
+            h,
+            None,
+        );
+        let _ = DestroyMenu(m);
+        id.0 as usize
+    }
+}
+
+fn menu_phu_de(h: HWND, r: &Hcn, core: &Core, tt: &TrangThai) {
+    let id = hien_menu(h, r, |m| unsafe {
+        them_muc(m, M_AN_PHU_DE, "Hiện phụ đề", tt.sub);
+        them_muc(m, M_DOI_PHU_DE, "Đổi phụ đề (trong file phim)", false);
+        them_muc(m, M_NAP_PHU_DE, "Chọn file phụ đề…", false);
+        them_ngan(m);
+        them_muc(m, M_PD_SOM, "Phụ đề sớm hơn 0,1 giây", false);
+        them_muc(m, M_PD_MUON, "Phụ đề muộn hơn 0,1 giây", false);
+        them_muc(m, M_PD_TO, "Chữ phụ đề to hơn", false);
+        them_muc(m, M_PD_NHO, "Chữ phụ đề nhỏ hơn", false);
+    });
+    let ds = match id {
+        M_AN_PHU_DE => vec![l(&["cycle", "sub-visibility"])],
+        M_DOI_PHU_DE => vec![l(&["cycle", "sub"])],
+        M_PD_SOM => vec![l(&["add", "sub-delay", "-0.1"])],
+        M_PD_MUON => vec![l(&["add", "sub-delay", "0.1"])],
+        M_PD_TO => vec![l(&["add", "sub-scale", "0.1"])],
+        M_PD_NHO => vec![l(&["add", "sub-scale", "-0.1"])],
+        M_NAP_PHU_DE => {
+            voi_phien(|p| p.yeu_cau.push(YeuCau::NapPhuDe));
+            Vec::new()
+        }
+        _ => Vec::new(),
+    };
+    chay(core, &ds);
+}
+
+fn menu_am_luong(h: HWND, r: &Hcn, core: &Core, tt: &TrangThai) {
+    let id = hien_menu(h, r, |m| unsafe {
+        them_muc(m, M_TAT_TIENG, "Tắt tiếng (M)", tt.mute);
+        them_ngan(m);
+        for (i, v) in MUC_AM_LUONG.iter().enumerate() {
+            let chon = (tt.vol - *v as f64).abs() < 2.5;
+            them_muc(m, M_AM_LUONG + i, &format!("Âm lượng {v}%"), chon);
+        }
+    });
+    if id == M_TAT_TIENG {
+        let _ = core.cmd(&["cycle", "mute"]);
+    } else if (M_AM_LUONG..M_AM_LUONG + MUC_AM_LUONG.len()).contains(&id) {
+        let v = MUC_AM_LUONG[id - M_AM_LUONG];
+        chay(
+            core,
+            &[
+                l(&["set", "volume", &v.to_string()]),
+                l(&["set", "mute", "no"]),
+            ],
+        );
+    }
+}
+
+fn menu_them(h: HWND, r: &Hcn, core: &Core, tt: &TrangThai) {
+    let tren_cung = core.flag("ontop").unwrap_or(false);
+    let id = hien_menu(h, r, |m| unsafe {
+        for (i, t) in MUC_TOC_DO.iter().enumerate() {
+            them_muc(
+                m,
+                M_TOC_DO + i,
+                &format!("Tốc độ {t}×"),
+                (tt.speed - t).abs() < 0.01,
+            );
+        }
+        them_ngan(m);
+        them_muc(m, M_DOI_TIENG, "Đổi luồng âm thanh (B)", false);
+        them_muc(m, M_TIENG_SOM, "Tiếng sớm hơn 0,1 giây", false);
+        them_muc(m, M_TIENG_MUON, "Tiếng muộn hơn 0,1 giây", false);
+        them_ngan(m);
+        them_muc(m, M_CHUP, "Chụp ảnh khung hình (S)", false);
+        them_muc(m, M_AB, "Lặp đoạn A-B (L)", false);
+        them_muc(m, M_KHUNG_TRUOC, "Lùi 1 khung hình", false);
+        them_muc(m, M_KHUNG_SAU, "Tới 1 khung hình (E)", false);
+        them_ngan(m);
+        for (i, (t, _)) in MUC_TI_LE.iter().enumerate() {
+            them_muc(m, M_TI_LE + i, &format!("Tỉ lệ khung hình: {t}"), false);
+        }
+        them_muc(m, M_XOAY, "Xoay hình 90°", false);
+        them_muc(m, M_TREN_CUNG, "Luôn nằm trên cùng", tren_cung);
+    });
+    let ds = match id {
+        i if (M_TOC_DO..M_TOC_DO + MUC_TOC_DO.len()).contains(&i) => {
+            vec![l(&["set", "speed", &MUC_TOC_DO[i - M_TOC_DO].to_string()])]
+        }
+        i if (M_TI_LE..M_TI_LE + MUC_TI_LE.len()).contains(&i) => {
+            vec![l(&[
+                "set",
+                "video-aspect-override",
+                MUC_TI_LE[i - M_TI_LE].1,
+            ])]
+        }
+        M_DOI_TIENG => vec![l(&["cycle", "audio"])],
+        M_TIENG_SOM => vec![l(&["add", "audio-delay", "-0.1"])],
+        M_TIENG_MUON => vec![l(&["add", "audio-delay", "0.1"])],
+        M_CHUP => vec![l(&["screenshot", "video"])],
+        M_AB => vec![l(&["ab-loop"])],
+        M_KHUNG_SAU => vec![l(&["frame-step"])],
+        M_KHUNG_TRUOC => vec![l(&["frame-back-step"])],
+        M_XOAY => vec![l(&[
+            "cycle-values",
+            "video-rotate",
+            "90",
+            "180",
+            "270",
+            "0",
+        ])],
+        M_TREN_CUNG => {
+            unsafe {
+                let _ = SetWindowPos(
+                    h,
+                    Some(if tren_cung {
+                        HWND_NOTOPMOST
+                    } else {
+                        HWND_TOPMOST
+                    }),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+            vec![l(&["set", "ontop", if tren_cung { "no" } else { "yes" }])]
+        }
+        _ => Vec::new(),
+    };
+    chay(core, &ds);
+}
+
+fn bam_nut(h: HWND, n: Nut, r: Option<Hcn>) {
+    let Some((core, tt)) = voi_phien(|p| (p.core.clone(), p.tt)) else {
         return;
     };
-    if n == Nut::ToanMan {
-        let _ = core.cmd(&["set", "fullscreen", if fs { "no" } else { "yes" }]);
-        voi_phien(|p| p.mpv_toan_man = !fs);
-        dat_toan_man(h, !fs);
-    } else {
-        chay(&core, &lenh_nut(n, &tt));
+    let r = r.unwrap_or_default();
+    match n {
+        Nut::Phat => chay(&core, &[l(&["cycle", "pause"])]),
+        Nut::Lui10 => chay(&core, &[l(&["seek", "-10", "relative+exact"])]),
+        Nut::Toi30 => chay(&core, &[l(&["seek", "30", "relative+exact"])]),
+        Nut::Truoc => {
+            if tt.pos > 3.0 {
+                chay(&core, &[l(&["seek", "0", "absolute"])]);
+            } else {
+                voi_phien(|p| p.yeu_cau.push(YeuCau::Truoc));
+            }
+        }
+        Nut::Sau => {
+            voi_phien(|p| p.yeu_cau.push(YeuCau::Sau));
+        }
+        Nut::Tron => {
+            voi_phien(|p| p.tt.tron = !p.tt.tron);
+        }
+        Nut::Lap => {
+            let moi = (tt.lap + 1) % 3;
+            voi_phien(|p| p.tt.lap = moi);
+            let _ = core.cmd(&["set", "loop-file", if moi == 2 { "inf" } else { "no" }]);
+        }
+        Nut::PhuDe => menu_phu_de(h, &r, &core, &tt),
+        Nut::AmLuong => menu_am_luong(h, &r, &core, &tt),
+        Nut::Them => menu_them(h, &r, &core, &tt),
+        Nut::ToanMan => {
+            let fs = tt.toan_man;
+            if tt.thu_nho {
+                dat_thu_nho(h, false, &core);
+            }
+            let _ = core.cmd(&["set", "fullscreen", if fs { "no" } else { "yes" }]);
+            voi_phien(|p| p.mpv_toan_man = !fs);
+            dat_toan_man(h, !fs);
+        }
+        Nut::ThuNho => dat_thu_nho(h, !tt.thu_nho, &core),
     }
     cap_nhat(h);
 }
 
-/// Đọc trạng thái phim, đồng bộ toàn màn hình (nhấp đúp / F / Esc trên hình), vẽ lại thanh.
+/// Đọc trạng thái phim, đồng bộ toàn màn hình (nhấp đúp / Esc trên hình), báo hết phim, vẽ lại thanh.
 fn cap_nhat(h: HWND) {
     let Some(core) = voi_phien(|p| p.core.clone()) else {
         return;
     };
-    let tt = TrangThai {
-        pos: core.number("time-pos").unwrap_or(0.0),
-        dur: core.number("duration").unwrap_or(0.0),
-        pause: core.flag("pause").unwrap_or(false),
-        vol: core.number("volume").unwrap_or(100.0),
-        mute: core.flag("mute").unwrap_or(false),
-        speed: core.number("speed").unwrap_or(1.0),
-        sub: core.flag("sub-visibility").unwrap_or(true),
-    };
+    let pos = core.number("time-pos").unwrap_or(0.0);
+    let dur = core.number("duration").unwrap_or(0.0);
+    let pause = core.flag("pause").unwrap_or(false);
+    let vol = core.number("volume").unwrap_or(100.0);
+    let mute = core.flag("mute").unwrap_or(false);
+    let speed = core.number("speed").unwrap_or(1.0);
+    let sub = core.flag("sub-visibility").unwrap_or(true);
+    let eof = core.flag("eof-reached").unwrap_or(false);
     let mpv_fs = core.flag("fullscreen").unwrap_or(false);
     let doi_fs = voi_phien(|p| {
-        p.tt = tt;
+        p.tt = TrangThai {
+            pos,
+            dur,
+            pause,
+            vol,
+            mute,
+            speed,
+            sub,
+            eof,
+            ..p.tt
+        };
+        if eof && !p.het_da_bao && p.tt.lap != 2 {
+            p.het_da_bao = true;
+            p.yeu_cau.push(YeuCau::HetPhim);
+        } else if !eof {
+            p.het_da_bao = false;
+        }
         if mpv_fs != p.mpv_toan_man {
             p.mpv_toan_man = mpv_fs;
             Some(mpv_fs)
@@ -570,7 +951,7 @@ fn tua_theo_chuot(h: HWND, x: i32, chinh_xac: bool) {
         return;
     };
     let (w, _, _) = cao_thanh(h);
-    let (tua, _, _, _) = bo_cuc(w, ti_le(h));
+    let tua = bo_cuc(w, ti_le(h)).tua;
     if dur <= 0.0 || tua.w <= 0 {
         return;
     }
@@ -588,20 +969,6 @@ fn tua_theo_chuot(h: HWND, x: i32, chinh_xac: bool) {
     cap_nhat(h);
 }
 
-fn chu_nut(n: Nut, tt: &TrangThai, fs: bool) -> &'static str {
-    match n {
-        Nut::Phat if tt.pause => "Phát",
-        Nut::Phat => "Tạm dừng",
-        Nut::TatTieng if tt.mute => "Bật tiếng",
-        Nut::TatTieng => "Tắt tiếng",
-        Nut::PhuDe if tt.sub => "Ẩn phụ đề",
-        Nut::PhuDe => "Hiện phụ đề",
-        Nut::ToanMan if fs => "Thoát toàn màn hình",
-        Nut::ToanMan => "Toàn màn hình",
-        _ => NUT.iter().find(|x| x.0 == n).map(|x| x.1).unwrap_or(""),
-    }
-}
-
 fn ve_chu(hdc: HDC, chu: &str, r: &Hcn, canh: DRAW_TEXT_FORMAT) {
     let mut w: Vec<u16> = chu.encode_utf16().collect();
     let mut rc = r.rect();
@@ -610,7 +977,7 @@ fn ve_chu(hdc: HDC, chu: &str, r: &Hcn, canh: DRAW_TEXT_FORMAT) {
             hdc,
             &mut w,
             &mut rc,
-            canh | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            canh | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
         );
     }
 }
@@ -623,12 +990,68 @@ fn to(hdc: HDC, r: &Hcn, mau: COLORREF) {
     }
 }
 
+fn tron(hdc: HDC, r: &Hcn, nen: COLORREF, vien: COLORREF, day: i32) {
+    unsafe {
+        let b = CreateSolidBrush(nen);
+        let p = CreatePen(PS_SOLID, day, vien);
+        let b_cu = SelectObject(hdc, b.into());
+        let p_cu = SelectObject(hdc, p.into());
+        let _ = Ellipse(hdc, r.x, r.y, r.x + r.w, r.y + r.h);
+        SelectObject(hdc, b_cu);
+        SelectObject(hdc, p_cu);
+        let _ = DeleteObject(b.into());
+        let _ = DeleteObject(p.into());
+    }
+}
+
+fn tao_font(co: f32, dam: i32, ten: PCWSTR) -> HFONT {
+    unsafe {
+        CreateFontW(
+            -(co as i32),
+            0,
+            0,
+            0,
+            dam,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            ten,
+        )
+    }
+}
+
+/// Font biểu tượng: Segoe Fluent Icons (Windows 11), không có thì Segoe MDL2 Assets (Windows 10).
+fn ten_font_bieu_tuong() -> PCWSTR {
+    let w11 = crate::kieu::file_font_bieu_tuong()
+        .and_then(|p| {
+            p.file_name()
+                .map(|f| f.eq_ignore_ascii_case("SegoeIcons.ttf"))
+        })
+        .unwrap_or(false);
+    if w11 {
+        w!("Segoe Fluent Icons")
+    } else {
+        w!("Segoe MDL2 Assets")
+    }
+}
+
+const MAU_NEN: COLORREF = COLORREF(0x00201C1C);
+const MAU_CHU: COLORREF = COLORREF(0x00F2F2F2);
+const MAU_MO: COLORREF = COLORREF(0x00A8A8A8);
+const MAU_NHAN: COLORREF = COLORREF(0x00007AFF); // cam (BGR)
+
 fn ve_thanh(h: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(h, &mut ps) };
     let (w, ht, cao) = cao_thanh(h);
     let s = ti_le(h);
-    let (tt, fs) = voi_phien(|p| (p.tt, p.toan_man)).unwrap_or_default();
+    let (tt, tieu_de) = voi_phien(|p| (p.tt, p.tieu_de.clone())).unwrap_or_default();
+    let bc = bo_cuc(w, s);
     unsafe {
         let mem = CreateCompatibleDC(Some(hdc));
         let bmp = CreateCompatibleBitmap(hdc, w.max(1), cao.max(1));
@@ -641,102 +1064,78 @@ fn ve_thanh(h: HWND) {
                 w,
                 h: cao,
             },
-            COLORREF(0x001E1A18),
+            MAU_NEN,
         );
-        let (tua, gio, nut, _) = bo_cuc(w, s);
-        to(mem, &tua, COLORREF(0x00504640));
+        // thanh tua mảnh + chấm tròn cam
+        to(mem, &bc.tua, COLORREF(0x00686060));
         if tt.dur > 0.0 {
-            let da = ((tt.pos / tt.dur).clamp(0.0, 1.0) * tua.w as f64) as i32;
-            to(mem, &Hcn { w: da, ..tua }, COLORREF(0x00008CFF));
-            let nub = (6.0 * s) as i32;
-            to(
+            let da = ((tt.pos / tt.dur).clamp(0.0, 1.0) * bc.tua.w as f64) as i32;
+            to(mem, &Hcn { w: da, ..bc.tua }, MAU_NHAN);
+            let d = (14.0 * s) as i32;
+            tron(
                 mem,
                 &Hcn {
-                    x: tua.x + da - nub / 2,
-                    y: tua.y - nub / 2,
-                    w: nub,
-                    h: tua.h + nub,
+                    x: bc.tua.x + da - d / 2,
+                    y: bc.tua.y + bc.tua.h / 2 - d / 2,
+                    w: d,
+                    h: d,
                 },
-                COLORREF(0x00FFFFFF),
+                MAU_NHAN,
+                COLORREF(0x00303030),
+                (2.0 * s) as i32,
             );
         }
-        let font = CreateFontW(
-            -((15.0 * s) as i32),
-            0,
-            0,
-            0,
-            600,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            w!("Segoe UI"),
-        );
-        let font_cu = SelectObject(mem, font.into());
         SetBkMode(mem, TRANSPARENT);
-        SetTextColor(mem, COLORREF(0x00F0F0F0));
-        ve_chu(
-            mem,
-            &format!(
-                "{} / {}      Tốc độ {:.2}×      Âm lượng {:.0}%{}{}",
-                gio_phim(tt.pos),
-                gio_phim(tt.dur),
-                tt.speed,
-                tt.vol,
-                if tt.mute {
-                    " (đang tắt tiếng)"
-                } else {
-                    ""
-                },
-                if tt.pause {
-                    "      ĐANG TẠM DỪNG"
-                } else {
-                    ""
-                }
-            ),
-            &gio,
-            DT_LEFT,
-        );
-        ve_chu(
-            mem,
-            "Phím: cách = phát/dừng • ←/→ = 10 giây • ↑/↓ = âm lượng • F = toàn màn hình",
-            &gio,
-            DT_RIGHT,
-        );
-        for (r, n) in &nut {
-            let noi_bat = matches!(n, Nut::Phat) || (matches!(n, Nut::TatTieng) && tt.mute);
-            to(
-                mem,
-                r,
-                if noi_bat {
-                    COLORREF(0x00007ACC)
-                } else {
-                    COLORREF(0x00403835)
-                },
-            );
-            ve_chu(mem, chu_nut(*n, &tt, fs), r, DT_CENTER);
+        let font = tao_font(14.0 * s, 400, w!("Segoe UI"));
+        let font_cu = SelectObject(mem, font.into());
+        SetTextColor(mem, MAU_CHU);
+        ve_chu(mem, &gio(tt.pos), &bc.gio_trai, DT_LEFT);
+        ve_chu(mem, &gio(tt.dur), &bc.gio_phai, DT_RIGHT);
+        if bc.tieu_de.w > 0 {
+            let font_to = tao_font(17.0 * s, 600, w!("Segoe UI"));
+            SelectObject(mem, font_to.into());
+            ve_chu(mem, &tieu_de, &bc.tieu_de, DT_LEFT);
+            SelectObject(mem, font.into());
+            let _ = DeleteObject(font_to.into());
         }
+        // cỡ biểu tượng theo cỡ nút (nút nhỏ lại khi cửa sổ hẹp)
+        let cn = bc.nut.first().map_or(40.0 * s, |(r, _)| r.w as f32);
+        let bt = tao_font(cn * 0.45, 400, ten_font_bieu_tuong());
+        let bt_to = tao_font(cn * 0.55, 400, ten_font_bieu_tuong());
+        for (r, n) in &bc.nut {
+            let ma = ma_bieu_tuong(*n, &tt);
+            let bat = match n {
+                Nut::Tron => tt.tron,
+                Nut::Lap => tt.lap > 0,
+                _ => false,
+            };
+            if *n == Nut::Phat {
+                // nút phát tròn lớn có viền cam như Media Player
+                tron(mem, r, COLORREF(0x00302B2B), MAU_NHAN, (3.0 * s) as i32);
+                SelectObject(mem, bt_to.into());
+            } else {
+                SelectObject(mem, bt.into());
+            }
+            SetTextColor(mem, if bat { MAU_NHAN } else { MAU_CHU });
+            ve_chu(mem, &ma.to_string(), r, DT_CENTER);
+        }
+        SetTextColor(mem, MAU_MO);
         let _ = BitBlt(hdc, 0, ht - cao, w, cao, Some(mem), 0, 0, SRCCOPY);
         SelectObject(mem, font_cu);
         SelectObject(mem, cu);
         let _ = DeleteObject(font.into());
+        let _ = DeleteObject(bt.into());
+        let _ = DeleteObject(bt_to.into());
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
         let _ = EndPaint(h, &ps);
     }
 }
 
-fn gio_phim(s: f64) -> String {
+/// Giây → "1:02:03" / "0:02:03" kiểu Media Player.
+fn gio(s: f64) -> String {
     let s = s.max(0.0) as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
+    format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
 fn xy(lp: LPARAM) -> (i32, i32) {
@@ -756,11 +1155,20 @@ unsafe extern "system" fn vung_hinh_wndproc(
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
+fn nut_tai(hwnd: HWND, lp: LPARAM) -> (i32, i32, BoCuc) {
+    let (x, y) = xy(lp);
+    let (w, ht, cao) = cao_thanh(hwnd);
+    (x, y - (ht - cao), bo_cuc(w, ti_le(hwnd)))
+}
+
 // Giữ cửa sổ sống tới khi libmpv nhả cửa sổ vẽ con: đóng = ẩn, Preview tự dọn.
 unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CLOSE => {
             dat_toan_man(hwnd, false);
+            if let Some(core) = voi_phien(|p| p.core.clone()) {
+                let _ = core.cmd(&["set", "pause", "yes"]);
+            }
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
@@ -780,17 +1188,14 @@ unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             return LRESULT(0);
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let (x, y) = xy(lp);
-            let (w, ht, cao) = cao_thanh(hwnd);
-            let (tua, _, nut, _) = bo_cuc(w, ti_le(hwnd));
-            let y = y - (ht - cao);
+            let (x, y, bc) = nut_tai(hwnd, lp);
             unsafe {
                 let _ = SetFocus(Some(hwnd));
             }
             let vung_tua = Hcn {
-                y: tua.y - tua.h,
-                h: tua.h * 3,
-                ..tua
+                y: bc.tua.y - (10.0 * ti_le(hwnd)) as i32,
+                h: bc.tua.h + (20.0 * ti_le(hwnd)) as i32,
+                ..bc.tua
             };
             if vung_tua.chua(x, y) {
                 voi_phien(|p| p.dang_keo = true);
@@ -798,8 +1203,8 @@ unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                     SetCapture(hwnd);
                 }
                 tua_theo_chuot(hwnd, x, false);
-            } else if let Some((_, n)) = nut.iter().find(|(r, _)| r.chua(x, y)) {
-                bam_nut(hwnd, *n);
+            } else if let Some((r, n)) = bc.nut.iter().find(|(r, _)| r.chua(x, y)) {
+                bam_nut(hwnd, *n, Some(*r));
             }
             return LRESULT(0);
         }
@@ -820,42 +1225,58 @@ unsafe extern "system" fn video_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_MOUSEWHEEL => {
             let len = ((wp.0 >> 16) as u16 as i16) > 0;
-            bam_nut(hwnd, if len { Nut::ToTieng } else { Nut::NhoTieng });
+            if let Some(core) = voi_phien(|p| p.core.clone()) {
+                chay(
+                    &core,
+                    &[
+                        l(&["add", "volume", if len { "5" } else { "-5" }]),
+                        l(&["set", "mute", "no"]),
+                    ],
+                );
+            }
+            cap_nhat(hwnd);
             return LRESULT(0);
         }
         WM_KEYDOWN => {
             let phim = (wp.0 & 0xFFFF) as u16;
             let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
             let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
-            let n = match VIRTUAL_KEY(phim) {
-                VK_SPACE => Some(Nut::Phat),
-                VK_LEFT if ctrl => Some(Nut::Lui60),
-                VK_LEFT if shift => Some(Nut::Lui3),
-                VK_LEFT => Some(Nut::Lui10),
-                VK_RIGHT if ctrl => Some(Nut::Toi60),
-                VK_RIGHT if shift => Some(Nut::Toi3),
-                VK_RIGHT => Some(Nut::Toi10),
-                VK_UP => Some(Nut::ToTieng),
-                VK_DOWN => Some(Nut::NhoTieng),
-                VK_ESCAPE => {
-                    if voi_phien(|p| p.toan_man).unwrap_or(false) {
-                        Some(Nut::ToanMan)
-                    } else {
-                        None
-                    }
-                }
-                k if k.0 == u16::from(b'F') => Some(Nut::ToanMan),
-                k if k.0 == u16::from(b'M') => Some(Nut::TatTieng),
-                k if k.0 == u16::from(b'V') => Some(Nut::PhuDe),
-                k if k.0 == u16::from(b'B') => Some(Nut::DoiTieng),
-                k if k.0 == u16::from(b'S') => Some(Nut::Chup),
-                k if k.0 == 0xDB => Some(Nut::Cham),
-                k if k.0 == 0xDD => Some(Nut::Nhanh),
-                k if k.0 == 0xBB => Some(Nut::TocThuong),
+            let core = voi_phien(|p| p.core.clone());
+            let lenh: Option<Vec<String>> = match VIRTUAL_KEY(phim) {
+                VK_LEFT if ctrl => Some(l(&["seek", "-60", "relative+exact"])),
+                VK_LEFT if shift => Some(l(&["seek", "-3", "relative+exact"])),
+                VK_LEFT => Some(l(&["seek", "-10", "relative+exact"])),
+                VK_RIGHT if ctrl => Some(l(&["seek", "60", "relative+exact"])),
+                VK_RIGHT if shift => Some(l(&["seek", "3", "relative+exact"])),
+                VK_RIGHT => Some(l(&["seek", "10", "relative+exact"])),
+                VK_UP => Some(l(&["add", "volume", "5"])),
+                VK_DOWN => Some(l(&["add", "volume", "-5"])),
+                k if k.0 == u16::from(b'M') => Some(l(&["cycle", "mute"])),
+                k if k.0 == u16::from(b'V') => Some(l(&["cycle", "sub-visibility"])),
+                k if k.0 == u16::from(b'B') => Some(l(&["cycle", "audio"])),
+                k if k.0 == u16::from(b'S') => Some(l(&["screenshot", "video"])),
+                k if k.0 == u16::from(b'L') => Some(l(&["ab-loop"])),
+                k if k.0 == u16::from(b'E') => Some(l(&["frame-step"])),
+                k if k.0 == 0xDB => Some(l(&["multiply", "speed", "0.9"])),
+                k if k.0 == 0xDD => Some(l(&["multiply", "speed", "1.1"])),
+                k if k.0 == 0xBB => Some(l(&["set", "speed", "1"])),
                 _ => None,
             };
-            if let Some(n) = n {
-                bam_nut(hwnd, n);
+            if let (Some(c), Some(a)) = (&core, lenh) {
+                chay(c, &[a]);
+                cap_nhat(hwnd);
+                return LRESULT(0);
+            }
+            let nut = match VIRTUAL_KEY(phim) {
+                VK_SPACE => Some(Nut::Phat),
+                VK_ESCAPE if voi_phien(|p| p.tt.toan_man).unwrap_or(false) => Some(Nut::ToanMan),
+                k if k.0 == u16::from(b'F') => Some(Nut::ToanMan),
+                k if k.0 == u16::from(b'N') => Some(Nut::Sau),
+                k if k.0 == u16::from(b'P') => Some(Nut::Truoc),
+                _ => None,
+            };
+            if let Some(n) = nut {
+                bam_nut(hwnd, n, None);
                 return LRESULT(0);
             }
         }
@@ -958,13 +1379,17 @@ impl Player {
                     vol: 100.0,
                     speed: 1.0,
                     sub: true,
+                    pause: true,
                     ..Default::default()
                 },
-                toan_man: false,
+                tieu_de: String::new(),
                 mpv_toan_man: false,
                 kieu_cu: 0,
                 khung_cu: RECT::default(),
+                khung_truoc_nho: RECT::default(),
                 dang_keo: false,
+                het_da_bao: false,
+                yeu_cau: Vec::new(),
             })
         });
         let p = Self {
@@ -985,8 +1410,7 @@ impl Player {
             ("wid", (video.0 as usize).to_string()),
             ("config", "no".into()),
             ("sub-auto", "no".into()),
-            // giải mã bằng CPU để bộ lọc xóa chữ Anh luôn ăn (giải mã phần cứng bỏ qua bộ lọc)
-            ("hwdec", "no".into()),
+            ("hwdec", "auto-safe".into()),
             ("keep-open", "yes".into()),
             ("sub-codepage", "UTF-8".into()),
             ("sub-font-size", "38".into()),
@@ -1009,7 +1433,6 @@ impl Player {
             ("volume", "100".into()),
             ("mute", "no".into()),
             ("aid", "auto".into()),
-            ("audio-fallback-to-null", "no".into()),
             ("screenshot-format", "png".into()),
             ("log-file", nhat_ky.to_string_lossy().into_owned()),
             ("msg-level", "all=info".into()),
@@ -1039,8 +1462,8 @@ impl Player {
     fn number(&self, key: &str) -> Option<f64> {
         self.core().number(key)
     }
-    fn flag(&self, key: &str) -> Option<bool> {
-        self.core().flag(key)
+    fn dang_hien(&self) -> bool {
+        unsafe { IsWindow(Some(self.window)).as_bool() && IsWindowVisible(self.window).as_bool() }
     }
 }
 
@@ -1049,167 +1472,98 @@ mod bo_cuc_tests {
     use super::*;
 
     #[test]
-    fn nut_xuong_dong_khi_hep_va_khong_tran() {
-        for rong in [480, 800, 1280, 1920, 3440] {
+    fn nut_khong_tran_va_khong_chong() {
+        for rong in [420, 640, 960, 1280, 1920, 3440] {
             for s in [1.0f32, 1.5] {
-                let (tua, _, nut, cao) = bo_cuc(rong, s);
-                assert_eq!(nut.len(), NUT.len());
-                assert!(tua.w > 0);
-                for (r, _) in &nut {
-                    assert!(r.x + r.w <= rong - 9 || r.x == (10.0 * s).round() as i32);
-                    assert!(r.y + r.h <= cao);
+                let bc = bo_cuc(rong, s);
+                assert_eq!(bc.nut.len(), NHOM_GIUA.len() + NHOM_PHAI.len());
+                assert!(bc.tua.w > 0);
+                for (i, (a, _)) in bc.nut.iter().enumerate() {
+                    assert!(a.x >= 0 && a.x + a.w <= rong, "{rong} {s} {a:?}");
+                    assert!(a.y + a.h <= bc.cao);
+                    for (b, _) in &bc.nut[i + 1..] {
+                        let chong = a.x < b.x + b.w
+                            && b.x < a.x + a.w
+                            && a.y < b.y + b.h
+                            && b.y < a.y + a.h;
+                        assert!(!chong, "{rong} {s} {a:?} {b:?}");
+                    }
                 }
             }
         }
-        // cửa sổ rộng: một hàng nút; hẹp: nhiều hàng
-        assert!(bo_cuc(3440, 1.0).3 < bo_cuc(600, 1.0).3);
+        // rộng: một hàng nút + tên phim; hẹp: nhóm phải xuống hàng
+        assert!(bo_cuc(1920, 1.0).cao < bo_cuc(420, 1.0).cao);
+        assert!(bo_cuc(1920, 1.0).tieu_de.w > 0);
+        assert_eq!(gio(3725.0), "1:02:05");
     }
+}
+
+// ===== Preview: mở phim, hàng chờ phát, nạp phụ đề =====
+
+/// Một mục trong hàng chờ: phim + phụ đề đi kèm (nếu có).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Muc {
+    pub phim: PathBuf,
+    pub phu_de: Option<PathBuf>,
+}
+
+/// Phụ đề cùng tên đặt cạnh phim (ưu tiên bản tiếng Việt).
+pub fn tim_phu_de(p: &Path) -> Option<PathBuf> {
+    let ten = p.file_stem()?.to_string_lossy().into_owned();
+    let dir = p.parent()?;
+    [
+        format!("{ten}.vi.srt"),
+        format!("{ten}.srt"),
+        format!("{ten}.ass"),
+        format!("{ten}.vtt"),
+    ]
+    .iter()
+    .map(|f| dir.join(f))
+    .find(|f| f.is_file())
 }
 
 pub struct Preview {
     player: Option<Player>,
-    video: Option<PathBuf>,
     sub: Option<PathBuf>,
     error: String,
-    delay: i32,
-    /// lệch tiếng (ms): dương = tiếng chậm lại, âm = tiếng sớm hơn
-    audio_delay: i32,
-    auto: bool,
     pending: bool,
     runtime_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
-    /// che hẳn chữ phụ đề tiếng Anh dính sẵn trong hình (chỉ khi có phụ đề Việt)
-    pub che_bat: bool,
-    /// dải che (từ % → đến %, nhòe hay đen)
-    pub che: crate::phu_de_phim::Che,
-    /// hiện khung đỏ quanh dải che để căn cho trúng chữ Anh
-    xem_khung: bool,
-    che_da: (bool, crate::phu_de_phim::Che, bool),
     /// phụ đề đã nạp vào trình xem
     sub_da_nap: bool,
     /// phim chờ mở khi thư viện video cài xong
-    mo_sau: Option<(PathBuf, Option<PathBuf>)>,
+    mo_sau: Option<usize>,
+    /// hàng chờ phát và bài đang phát
+    pub hang_cho: Vec<Muc>,
+    pub vi_tri: usize,
+    /// trạng thái tròn / lặp giữ lại khi mở cửa sổ phim mới
+    tron: bool,
+    lap: u8,
+    hat_giong: u64,
 }
 impl Default for Preview {
     fn default() -> Self {
         Self {
             player: None,
-            video: None,
             sub: None,
             error: String::new(),
-            delay: 0,
-            audio_delay: 0,
-            auto: false,
             pending: false,
             runtime_job: None,
-            che_bat: true,
-            che: crate::phu_de_phim::Che::doc(),
-            xem_khung: false,
-            che_da: (false, crate::phu_de_phim::Che::default(), false),
             sub_da_nap: false,
             mo_sau: None,
+            hang_cho: Vec::new(),
+            vi_tri: 0,
+            tron: false,
+            lap: 0,
+            hat_giong: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(1),
         }
     }
-}
-
-/// Giây → "1:02:03" / "2:03".
-fn gio(s: f64) -> String {
-    let s = s.max(0.0) as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
-}
-
-/// Phím tắt giống VLC khi cửa sổ app đang được chọn (trên cửa sổ phim thì dùng phím của mpv).
-fn phim_tat(i: &egui::InputState) -> Vec<Vec<String>> {
-    let mut v: Vec<Vec<&str>> = Vec::new();
-    let m = i.modifiers;
-    let buoc = if m.ctrl {
-        "60"
-    } else if m.shift {
-        "3"
-    } else if m.alt {
-        "1"
-    } else {
-        "10"
-    };
-    if i.key_pressed(egui::Key::Space) {
-        v.push(vec!["cycle", "pause"]);
-    }
-    if i.key_pressed(egui::Key::ArrowLeft) {
-        v.push(vec!["seek", "-", "relative+exact"]);
-    }
-    if i.key_pressed(egui::Key::ArrowRight) {
-        v.push(vec!["seek", "+", "relative+exact"]);
-    }
-    if i.key_pressed(egui::Key::ArrowUp) {
-        v.push(vec!["add", "volume", "5"]);
-    }
-    if i.key_pressed(egui::Key::ArrowDown) {
-        v.push(vec!["add", "volume", "-5"]);
-    }
-    for (k, a) in [
-        (egui::Key::M, vec!["cycle", "mute"]),
-        (egui::Key::F, vec!["cycle", "fullscreen"]),
-        (egui::Key::Escape, vec!["set", "fullscreen", "no"]),
-        (egui::Key::OpenBracket, vec!["multiply", "speed", "0.9"]),
-        (egui::Key::CloseBracket, vec!["multiply", "speed", "1.1"]),
-        (egui::Key::Equals, vec!["set", "speed", "1"]),
-        (egui::Key::E, vec!["frame-step"]),
-        (egui::Key::V, vec!["cycle", "sub-visibility"]),
-        (egui::Key::B, vec!["cycle", "audio"]),
-        (egui::Key::L, vec!["ab-loop"]),
-    ] {
-        if i.key_pressed(k) && !m.ctrl {
-            v.push(a);
-        }
-    }
-    v.into_iter()
-        .map(|a| {
-            a.into_iter()
-                .map(|x| match x {
-                    "-" => format!("-{buoc}"),
-                    "+" => buoc.to_string(),
-                    x => x.to_string(),
-                })
-                .collect()
-        })
-        .collect()
 }
 
 impl Preview {
-    /// Che chữ Anh trong dải đã chọn (cần tắt giải mã phần cứng để bộ lọc ăn), tắt phụ đề phụ.
-    fn ap_che(&mut self) {
-        self.che_da = (self.che_bat, self.che, self.xem_khung);
-        let Some(p) = &self.player else { return };
-        let mut loc = Vec::new();
-        if self.che_bat && self.sub.is_some() {
-            loc.push(crate::phu_de_phim::loc_che(&self.che));
-        }
-        if self.xem_khung {
-            let (t, d) = self.che.ti_le();
-            loc.push(format!(
-                "drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{:.3}:color=red:t=4",
-                d - t
-            ));
-        }
-        let vf = if loc.is_empty() {
-            String::new()
-        } else {
-            // %độ dài% = chuỗi nguyên văn, mpv không tách dấu phẩy / ngoặc bên trong bộ lọc
-            let g = loc.join(",");
-            format!("lavfi=graph=%{}%{g}", g.len())
-        };
-        let _ = p.cmd(&["set", "hwdec", "no"]);
-        // phụ đề Anh có sẵn trong file (mkv) không hiện cùng lúc với phụ đề Việt
-        let _ = p.cmd(&["set", "secondary-sid", "no"]);
-        if let Err(e) = p.cmd(&["set", "vf", &vf]) {
-            self.error = format!("Không che được chữ Anh: {e}");
-        }
-    }
-
-    /// Ghi phụ đề .ass (chữ Việt nằm trong dải che nếu bật) và trả đường dẫn; file khác .srt dùng nguyên.
+    /// Ghi phụ đề .ass (font to, viền rõ) và trả đường dẫn; file khác .srt dùng nguyên.
     fn ghi_ass(&mut self) -> anyhow::Result<PathBuf> {
         let s = self
             .sub
@@ -1220,39 +1574,232 @@ impl Preview {
             return Ok(s);
         }
         let data = std::fs::read(&s)?;
-        let text = std::str::from_utf8(&data)?;
+        let text = String::from_utf8_lossy(&data);
         anyhow::ensure!(!text.trim().is_empty(), "Phụ đề trống");
         let dir = crate::duong_dan::du_lieu().join("tam");
         std::fs::create_dir_all(&dir)?;
         let out = dir.join("phu_de_xem.ass");
-        let day = self.che_bat.then(|| self.che.ti_le().1 * 100.0);
-        std::fs::write(&out, crate::phu_de_phim::srt_sang_ass(text, day))?;
+        std::fs::write(&out, crate::phu_de_phim::srt_sang_ass(&text, None))?;
         Ok(out)
     }
 
-    /// Mở phim bằng trình xem của app. Thiếu thư viện video thì tự tải rồi mở; lỗi khác thì mở bằng
-    /// trình phát có sẵn trên máy.
+    /// Mở một phim (kèm phụ đề) bằng trình xem của app.
     pub fn mo(&mut self, p: &Path, s: Option<&Path>) {
-        self.mo_thu(p, s, true);
+        self.hang_cho = vec![Muc {
+            phim: p.to_owned(),
+            phu_de: s.map(Path::to_owned).or_else(|| tim_phu_de(p)),
+        }];
+        self.phat(0);
     }
 
-    fn mo_thu(&mut self, p: &Path, s: Option<&Path>, cho_cai: bool) {
-        self.error.clear();
-        let loi = match self.open(p, s) {
-            Ok(()) => {
-                self.mo_sau = None;
-                return;
-            }
-            Err(e) => e,
-        };
-        if cho_cai && p.is_file() && Api::load().is_err() {
-            self.mo_sau = Some((p.to_owned(), s.map(Path::to_owned)));
-            self.bat_dau_cai();
-            self.error = "Đang tải thư viện video (chỉ lần đầu), xong sẽ tự mở phim…".into();
+    /// Phát cả danh sách, bắt đầu từ mục `i` (phụ đề cùng tên tự nạp).
+    pub fn phat_ds(&mut self, ds: &[PathBuf], i: usize) {
+        if ds.is_empty() {
             return;
         }
-        self.error = format!("{loi} – đang mở bằng trình phát khác.");
-        crate::phu_de_phim::mo_phim(p, s);
+        self.hang_cho = ds
+            .iter()
+            .map(|p| Muc {
+                phim: p.clone(),
+                phu_de: tim_phu_de(p),
+            })
+            .collect();
+        self.phat(i.min(ds.len() - 1));
+    }
+
+    /// Thêm vào cuối hàng chờ (chưa phát gì thì phát luôn).
+    pub fn them_hang_cho(&mut self, ds: &[PathBuf]) {
+        let trong = self.hang_cho.is_empty() || self.player.is_none();
+        let dau = self.hang_cho.len();
+        self.hang_cho.extend(ds.iter().map(|p| Muc {
+            phim: p.clone(),
+            phu_de: tim_phu_de(p),
+        }));
+        if trong && !ds.is_empty() {
+            self.phat(dau);
+        }
+    }
+
+    pub fn xoa_hang_cho(&mut self, i: usize) {
+        if i < self.hang_cho.len() {
+            self.hang_cho.remove(i);
+            if i < self.vi_tri {
+                self.vi_tri -= 1;
+            }
+        }
+    }
+
+    /// Phim đang phát (hoặc vừa phát).
+    pub fn dang_phat(&self) -> Option<&Muc> {
+        self.hang_cho.get(self.vi_tri)
+    }
+
+    pub fn dang_mo(&self) -> bool {
+        self.player.as_ref().is_some_and(Player::dang_hien)
+    }
+
+    /// Trạng thái để vẽ thanh phát nhỏ trong app.
+    pub fn trang_thai(&self) -> Option<TrangThai> {
+        self.player.as_ref()?;
+        voi_phien(|p| p.tt)
+    }
+
+    /// Bấm nút từ thanh phát nhỏ trong app (cùng tác dụng nút trên cửa sổ phim).
+    pub fn bam(&mut self, n: Nut) {
+        match (&self.player, n) {
+            (Some(p), _) if p.dang_hien() => {
+                if matches!(n, Nut::PhuDe | Nut::AmLuong | Nut::Them) {
+                    let _ = unsafe { SetForegroundWindow(p.window) };
+                } else {
+                    bam_nut(p.window, n, None);
+                }
+            }
+            (_, Nut::Phat) if !self.hang_cho.is_empty() => self.phat(self.vi_tri),
+            _ => {}
+        }
+    }
+
+    /// Tua tới giây `giay` (từ thanh phát nhỏ / danh sách lời thoại).
+    pub fn tua(&mut self, giay: f64) {
+        if let Some(p) = &self.player {
+            let _ = p.cmd(&["seek", &format!("{giay:.2}"), "absolute+exact"]);
+        }
+    }
+
+    pub fn am_luong(&mut self, v: f64) {
+        if let Some(p) = &self.player {
+            let _ = p.cmd(&["set", "volume", &format!("{v:.0}")]);
+            let _ = p.cmd(&["set", "mute", "no"]);
+        }
+    }
+
+    /// Đưa cửa sổ phim lên trước.
+    pub fn hien_cua_so(&mut self) {
+        if let Some(p) = &self.player {
+            unsafe {
+                let _ = ShowWindow(p.window, SW_SHOW);
+                let _ = BringWindowToTop(p.window);
+                let _ = SetForegroundWindow(p.window);
+            }
+        }
+    }
+
+    fn phat(&mut self, i: usize) {
+        self.error.clear();
+        let Some(m) = self.hang_cho.get(i).cloned() else {
+            return;
+        };
+        self.vi_tri = i;
+        if !m.phim.is_file() {
+            self.error = format!("Không tìm thấy file: {}", m.phim.display());
+            return;
+        }
+        // dùng lại cửa sổ đang mở, không thì mở cửa sổ mới
+        if !self.dang_mo() {
+            self.player = None;
+            match Player::new() {
+                Ok(p) => self.player = Some(p),
+                Err(e) => {
+                    if Api::load().is_err() {
+                        self.mo_sau = Some(i);
+                        self.bat_dau_cai();
+                        self.error =
+                            "Đang tải thư viện video (chỉ lần đầu), xong sẽ tự mở phim…".into();
+                    } else {
+                        self.error = format!("{e} – đang mở bằng trình phát khác.");
+                        crate::phu_de_phim::mo_phim(&m.phim, m.phu_de.as_deref());
+                    }
+                    return;
+                }
+            }
+            let (tron, lap) = (self.tron, self.lap);
+            voi_phien(|p| {
+                p.tt.tron = tron;
+                p.tt.lap = lap;
+            });
+            if lap == 2 {
+                let _ = self
+                    .player
+                    .as_ref()
+                    .map(|p| p.cmd(&["set", "loop-file", "inf"]));
+            }
+        }
+        let Some(p) = &self.player else { return };
+        let Some(duong) = m.phim.to_str() else {
+            self.error = "Đường dẫn không hợp lệ".into();
+            return;
+        };
+        if let Err(e) = p.cmd(&["loadfile", duong, "replace"]) {
+            self.error = e.to_string();
+            return;
+        }
+        let _ = p.cmd(&["set", "pause", "no"]);
+        // ảnh chụp lưu cạnh phim
+        if let Some(d) = m.phim.parent().and_then(Path::to_str) {
+            let _ = p.cmd(&["set", "screenshot-directory", d]);
+        }
+        let ten = m
+            .phim
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let tieu = chu_w(&format!("{ten} - Việt Hóa"));
+        unsafe {
+            let _ = SetWindowTextW(p.window, PCWSTR(tieu.as_ptr()));
+            let _ = ShowWindow(p.window, SW_SHOW);
+            let _ = SetForegroundWindow(p.window);
+        }
+        voi_phien(|ph| {
+            ph.tieu_de = ten;
+            ph.het_da_bao = false;
+        });
+        self.sub = m.phu_de;
+        self.pending = self.sub.is_some();
+        self.sub_da_nap = false;
+    }
+
+    fn ngau_nhien(&mut self, n: usize) -> usize {
+        // xorshift: đủ cho chọn bài ngẫu nhiên
+        let mut x = self.hat_giong.max(1);
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.hat_giong = x;
+        (x % n.max(1) as u64) as usize
+    }
+
+    /// Bài kế tiếp theo nút tròn / lặp. `tu_dong` = hết phim tự chuyển.
+    fn bai_ke(&mut self, tien: bool, tu_dong: bool) -> Option<usize> {
+        let n = self.hang_cho.len();
+        if n == 0 {
+            return None;
+        }
+        if self.tron && n > 1 {
+            let mut i = self.ngau_nhien(n);
+            if i == self.vi_tri {
+                i = (i + 1) % n;
+            }
+            return Some(i);
+        }
+        if tien {
+            if self.vi_tri + 1 < n {
+                Some(self.vi_tri + 1)
+            } else if self.lap == 1 || !tu_dong {
+                (self.lap == 1).then_some(0)
+            } else {
+                None
+            }
+        } else {
+            Some(if self.vi_tri == 0 {
+                if self.lap == 1 {
+                    n - 1
+                } else {
+                    0
+                }
+            } else {
+                self.vi_tri - 1
+            })
+        }
     }
 
     fn bat_dau_cai(&mut self) {
@@ -1279,48 +1826,18 @@ impl Preview {
         };
         self.runtime_job = None;
         match (xong, self.mo_sau.take()) {
-            (Ok(()), Some((p, s))) => self.mo_thu(&p, s.as_deref(), false),
+            (Ok(()), Some(i)) => self.phat(i),
             (Ok(()), None) => self.error = "Đã cài thư viện. Hãy mở video.".into(),
-            (Err(e), Some((p, s))) => {
+            (Err(e), Some(i)) => {
                 self.error = format!("{e} – đang mở bằng trình phát khác.");
-                crate::phu_de_phim::mo_phim(&p, s.as_deref());
+                if let Some(m) = self.hang_cho.get(i) {
+                    crate::phu_de_phim::mo_phim(&m.phim, m.phu_de.as_deref());
+                }
             }
             (Err(e), None) => self.error = e,
         }
     }
 
-    fn open(&mut self, p: &Path, s: Option<&Path>) -> anyhow::Result<()> {
-        self.player = None;
-        anyhow::ensure!(p.is_file(), "Không tìm thấy video");
-        let player = Player::new()?;
-        player.cmd(&[
-            "loadfile",
-            p.to_str()
-                .ok_or_else(|| anyhow::anyhow!("Đường dẫn không hợp lệ"))?,
-            "replace",
-        ])?;
-        // ảnh chụp lưu cạnh phim
-        if let Some(d) = p.parent().and_then(Path::to_str) {
-            let _ = player.cmd(&["set", "screenshot-directory", d]);
-        }
-        self.player = Some(player);
-        self.video = Some(p.to_owned());
-        self.delay = 0;
-        self.audio_delay = 0;
-        self.sub = s.map(Path::to_owned).or_else(|| {
-            if self.auto {
-                ["srt", "ass", "ssa", "vtt"]
-                    .iter()
-                    .map(|e| p.with_extension(e))
-                    .find(|p| p.is_file())
-            } else {
-                None
-            }
-        });
-        self.pending = self.sub.is_some();
-        self.sub_da_nap = false;
-        Ok(())
-    }
     fn load_sub(&mut self) -> anyhow::Result<()> {
         let f = self.ghi_ass()?;
         let p = self
@@ -1333,23 +1850,22 @@ impl Preview {
                 .ok_or_else(|| anyhow::anyhow!("Đường dẫn không hợp lệ"))?,
             "select",
         ])?;
+        // phụ đề Anh có sẵn trong file (mkv) không hiện cùng lúc với phụ đề Việt
+        let _ = p.cmd(&["set", "secondary-sid", "no"]);
         self.sub_da_nap = true;
-        self.ap_che();
         Ok(())
     }
+
     pub fn seek(&mut self, ms: u64) {
-        if let Some(p) = &self.player {
-            if let Err(e) = p.cmd(&["seek", &(ms as f64 / 1000.0).to_string(), "absolute+exact"]) {
-                self.error = e.to_string();
-            }
-        }
+        self.tua(ms as f64 / 1000.0);
     }
+
+    /// Gọi mỗi khung hình của app: nạp phụ đề khi phim mở xong, xử lý nút bài trước/sau/hết phim.
     pub fn poll_close(&mut self, ctx: &egui::Context) {
         self.poll_job();
         if self.runtime_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
-        // nạp phụ đề ngay khi phim đã mở xong (làm ở đây để chạy cả khi mở từ trang Phụ đề phim)
         if self.pending
             && self
                 .player
@@ -1362,18 +1878,40 @@ impl Preview {
                 self.error = e.to_string();
             }
         }
-        if self.player.is_some() && self.che_da != (self.che_bat, self.che, self.xem_khung) {
-            let doi_day = self.che_da.0 != self.che_bat || self.che_da.1.den != self.che.den;
-            self.che.luu();
-            if self.sub_da_nap && doi_day {
-                // viết lại .ass để chữ Việt dời theo dải che, rồi nạp lại
-                if self.ghi_ass().is_ok() {
-                    if let Some(p) = &self.player {
-                        let _ = p.cmd(&["sub-reload"]);
+        if self.player.is_none() {
+            return;
+        }
+        if let Some((tron, lap)) = voi_phien(|p| (p.tt.tron, p.tt.lap)) {
+            (self.tron, self.lap) = (tron, lap);
+        }
+        let yc = voi_phien(|p| std::mem::take(&mut p.yeu_cau)).unwrap_or_default();
+        for y in yc {
+            match y {
+                YeuCau::Sau | YeuCau::HetPhim => {
+                    if let Some(i) = self.bai_ke(true, y == YeuCau::HetPhim) {
+                        self.phat(i);
+                    }
+                }
+                YeuCau::Truoc => {
+                    if let Some(i) = self.bai_ke(false, false) {
+                        self.phat(i);
+                    }
+                }
+                YeuCau::NapPhuDe => {
+                    if let Some(s) = rfd::FileDialog::new()
+                        .add_filter("Phụ đề", &["srt", "ass", "ssa", "vtt"])
+                        .pick_file()
+                    {
+                        self.sub = Some(s.clone());
+                        if let Some(m) = self.hang_cho.get_mut(self.vi_tri) {
+                            m.phu_de = Some(s);
+                        }
+                        if let Err(e) = self.load_sub() {
+                            self.error = e.to_string();
+                        }
                     }
                 }
             }
-            self.ap_che();
         }
         if let Some(p) = &self.player {
             if !unsafe { IsWindow(Some(p.window)) }.as_bool()
@@ -1383,403 +1921,62 @@ impl Preview {
                 self.pending = false;
                 self.sub_da_nap = false;
             } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
         }
     }
-    fn runtime_ui(&mut self, ui: &mut egui::Ui) {
+
+    /// Nút tải thư viện video (khi chưa có) + lỗi gần nhất.
+    pub fn ve_cai_dat(&mut self, ui: &mut egui::Ui) {
         if self.runtime_job.is_some() {
-            ui.label("Đang tải và cài thư viện video…");
-            return;
-        }
-        if ui.button("Tải thư viện video (chỉ cần một lần)").clicked() {
+            ui.label("Đang tải và cài thư viện video (chỉ lần đầu)…");
+        } else if Api::load().is_err()
+            && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
+        {
             self.bat_dau_cai();
-        }
-    }
-
-    /// Ô chỉnh che chữ phụ đề tiếng Anh (dùng chung cho trang Video và trang Phụ đề phim).
-    pub fn ve_che(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(
-            &mut self.che_bat,
-            "Ẩn hẳn phụ đề tiếng Anh dính sẵn trong phim, chỉ hiện tiếng Việt (khi xem và khi xuất)",
-        );
-        if !self.che_bat {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Cách bỏ chữ Anh:");
-            ui.radio_value(&mut self.che.kieu, 0, "Chỉ xóa nét chữ (giữ nguyên phim)");
-            ui.radio_value(&mut self.che.kieu, 1, "Làm nhòe cả dải");
-            ui.radio_value(&mut self.che.kieu, 2, "Dải đen");
-        });
-        egui::CollapsingHeader::new("Chỉnh vùng có chữ Anh (chỉ khi chữ Anh vẫn còn)")
-            .id_salt("che_chu_anh_nang_cao")
-            .show(ui, |ui| {
-                ui.checkbox(
-                    &mut self.xem_khung,
-                    "Tạm hiện khung đỏ quanh vùng tìm chữ Anh (tắt đi khi xem)",
-                );
-                ui.add(egui::Slider::new(&mut self.che.tu, 40.0..=97.0).text("từ % chiều cao"));
-                ui.add(egui::Slider::new(&mut self.che.den, 45.0..=100.0).text("đến % chiều cao"));
-                if ui.button("Đặt lại mặc định").clicked() {
-                    self.che = crate::phu_de_phim::Che::default();
-                }
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(
-                            "App chỉ xóa đúng nét chữ trắng/vàng có viền tối trong vùng này, phần phim                              khác giữ nguyên. Nếu chữ Anh nằm cao hơn, kéo thanh \"từ\" xuống thấp hơn. \
-                             Cài đặt được nhớ cho lần sau.",
-                        )
-                        .small()
-                        .weak(),
-                    )
-                    .wrap(),
-                );
-            });
-        if self.che.den < self.che.tu + 3.0 {
-            self.che.den = (self.che.tu + 3.0).min(100.0);
-        }
-    }
-
-    pub fn ve(&mut self, ui: &mut egui::Ui, video: Option<&Path>, sub: Option<&Path>) {
-        ui.separator();
-        ui.heading("Xem thử video");
-        self.poll_close(ui.ctx());
-        self.runtime_ui(ui);
-        ui.checkbox(&mut self.auto, "Tự tìm phụ đề cùng tên");
-        self.ve_che(ui);
-        let mut open = None;
-        let mut lenh: Vec<Vec<String>> = Vec::new();
-        let l = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        if self.player.is_some() && !ui.ctx().wants_keyboard_input() {
-            lenh.extend(ui.input(phim_tat));
-        }
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(video.is_some(), egui::Button::new("Xem thử video hiện tại"))
-                .clicked()
-            {
-                open = video.map(Path::to_owned);
-            }
-            if ui.button("Chọn video khác").clicked() {
-                open = rfd::FileDialog::new()
-                    .add_filter("Video", &["mp4", "mkv", "mov", "avi", "webm", "ts", "m2ts"])
-                    .pick_file();
-            }
-        });
-        if let Some(p) = open {
-            let s = if video == Some(p.as_path()) {
-                sub
-            } else {
-                None
-            };
-            self.mo(&p, s);
-        }
-        let mut reload = false;
-        if let Some(p) = &self.player {
-            let pos = p.number("time-pos").unwrap_or(0.0);
-            let duration = p.number("duration").unwrap_or(0.0);
-            let dung = p.flag("pause").unwrap_or(false);
-            let toc = p.number("speed").unwrap_or(1.0);
-            // thanh tua
-            let mut keo = pos;
-            if duration > 0.0 {
-                ui.spacing_mut().slider_width = (ui.available_width() - 140.0).max(200.0);
-                let r = ui.add(
-                    egui::Slider::new(&mut keo, 0.0..=duration)
-                        .show_value(false)
-                        .trailing_fill(true),
-                );
-                if r.changed() {
-                    lenh.push(l(&["seek", &format!("{keo:.2}"), "absolute+exact"]));
-                }
-            }
-            ui.label(format!(
-                "{} / {}   •   tốc độ {:.2}×{}",
-                gio(pos),
-                gio(duration),
-                toc,
-                if dung {
-                    "   •   ĐANG TẠM DỪNG"
-                } else {
-                    ""
-                }
-            ));
-            // hàng nút chính kiểu VLC
-            ui.horizontal_wrapped(|ui| {
-                for (nhan, goi_y, a) in [
-                    (
-                        "⏮ 1 phút",
-                        "Lùi 1 phút (Ctrl+←)",
-                        l(&["seek", "-60", "relative+exact"]),
-                    ),
-                    (
-                        "⏪ 10 giây",
-                        "Lùi 10 giây (←)",
-                        l(&["seek", "-10", "relative+exact"]),
-                    ),
-                    (
-                        "◀ 3 giây",
-                        "Lùi 3 giây (Shift+←)",
-                        l(&["seek", "-3", "relative+exact"]),
-                    ),
-                    (
-                        if dung {
-                            "▶ Phát"
-                        } else {
-                            "⏸ Tạm dừng"
-                        },
-                        "Phát / tạm dừng (phím cách)",
-                        l(&["cycle", "pause"]),
-                    ),
-                    (
-                        "3 giây ▶",
-                        "Tới 3 giây (Shift+→)",
-                        l(&["seek", "3", "relative+exact"]),
-                    ),
-                    (
-                        "10 giây ⏩",
-                        "Tới 10 giây (→)",
-                        l(&["seek", "10", "relative+exact"]),
-                    ),
-                    (
-                        "1 phút ⏭",
-                        "Tới 1 phút (Ctrl+→)",
-                        l(&["seek", "60", "relative+exact"]),
-                    ),
-                    ("⏹ Dừng", "Dừng, về đầu phim", l(&["seek", "0", "absolute"])),
-                ] {
-                    if ui.button(nhan).on_hover_text(goi_y).clicked() {
-                        lenh.push(a);
-                        if nhan == "⏹ Dừng" {
-                            lenh.push(l(&["set", "pause", "yes"]));
-                        }
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (nhan, goi_y, a) in [
-                    ("◁ Khung trước", "Lùi 1 khung hình", l(&["frame-back-step"])),
-                    ("Khung sau ▷", "Tới 1 khung hình (E)", l(&["frame-step"])),
-                    (
-                        "Chậm hơn",
-                        "Giảm tốc độ phát ([)",
-                        l(&["multiply", "speed", "0.9"]),
-                    ),
-                    ("Tốc độ thường", "Tốc độ 1× (=)", l(&["set", "speed", "1"])),
-                    (
-                        "Nhanh hơn",
-                        "Tăng tốc độ phát (])",
-                        l(&["multiply", "speed", "1.1"]),
-                    ),
-                ] {
-                    if ui.button(nhan).on_hover_text(goi_y).clicked() {
-                        lenh.push(a);
-                    }
-                }
-                egui::ComboBox::from_id_salt("toc_do_phim")
-                    .selected_text(format!("{toc:.2}×"))
-                    .width(70.0)
-                    .show_ui(ui, |ui| {
-                        for t in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
-                            if ui
-                                .selectable_label((toc - t).abs() < 0.01, format!("{t}×"))
-                                .clicked()
-                            {
-                                lenh.push(l(&["set", "speed", &t.to_string()]));
-                            }
-                        }
-                    });
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (nhan, goi_y, a) in [
-                    (
-                        "Toàn màn hình",
-                        "F, thoát bằng Esc",
-                        l(&["cycle", "fullscreen"]),
-                    ),
-                    (
-                        "Luôn trên cùng",
-                        "Cửa sổ phim nằm trên các cửa sổ khác",
-                        l(&["cycle", "ontop"]),
-                    ),
-                    ("Tắt tiếng", "M", l(&["cycle", "mute"])),
-                    (
-                        "Chụp ảnh",
-                        "Lưu ảnh khung hình cạnh file phim",
-                        l(&["screenshot", "video"]),
-                    ),
-                    (
-                        "Lặp A-B",
-                        "Bấm lần 1 đặt A, lần 2 đặt B, lần 3 bỏ lặp (L)",
-                        l(&["ab-loop"]),
-                    ),
-                    (
-                        "Lặp cả phim",
-                        "Bật / tắt phát lặp lại",
-                        l(&["cycle-values", "loop-file", "inf", "no"]),
-                    ),
-                    (
-                        "Tỉ lệ khung",
-                        "Đổi tỉ lệ khung hình: 16:9, 4:3, 21:9, gốc",
-                        l(&[
-                            "cycle-values",
-                            "video-aspect-override",
-                            "16:9",
-                            "4:3",
-                            "2.35:1",
-                            "-1",
-                        ]),
-                    ),
-                    (
-                        "Phóng to",
-                        "Phóng to hình",
-                        l(&["add", "video-zoom", "0.1"]),
-                    ),
-                    ("Thu nhỏ", "Thu nhỏ hình", l(&["add", "video-zoom", "-0.1"])),
-                    (
-                        "Xoay hình",
-                        "Xoay 90°",
-                        l(&["cycle-values", "video-rotate", "90", "180", "270", "0"]),
-                    ),
-                    (
-                        "Hình gốc",
-                        "Bỏ phóng to, xoay, tỉ lệ",
-                        l(&["set", "video-zoom", "0"]),
-                    ),
-                ] {
-                    if ui.button(nhan).on_hover_text(goi_y).clicked() {
-                        lenh.push(a);
-                        if nhan == "Hình gốc" {
-                            lenh.push(l(&["set", "video-rotate", "0"]));
-                            lenh.push(l(&["set", "video-aspect-override", "-1"]));
-                        }
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (nhan, goi_y, a) in [
-                    (
-                        "Đổi tiếng",
-                        "Đổi luồng âm thanh (B)",
-                        l(&["cycle", "audio"]),
-                    ),
-                    ("Đổi phụ đề", "Đổi phụ đề đang hiện", l(&["cycle", "sub"])),
-                    ("Ẩn / hiện phụ đề", "V", l(&["cycle", "sub-visibility"])),
-                    (
-                        "Chữ to hơn",
-                        "Phóng to phụ đề",
-                        l(&["add", "sub-scale", "0.1"]),
-                    ),
-                    (
-                        "Chữ nhỏ hơn",
-                        "Thu nhỏ phụ đề",
-                        l(&["add", "sub-scale", "-0.1"]),
-                    ),
-                ] {
-                    if ui.button(nhan).on_hover_text(goi_y).clicked() {
-                        lenh.push(a);
-                    }
-                }
-            });
-            let mut vol = p.number("volume").unwrap_or(100.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = 220.0;
-                if ui
-                    .add(egui::Slider::new(&mut vol, 0.0..=200.0).text("Âm lượng %"))
-                    .changed()
-                {
-                    lenh.push(l(&["set", "volume", &format!("{vol:.0}")]));
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Lệch phụ đề:");
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut self.delay)
-                            .speed(50)
-                            .suffix(" ms"),
-                    )
-                    .on_hover_text("Dương = phụ đề hiện muộn hơn, âm = sớm hơn")
-                    .changed()
-                {
-                    lenh.push(l(&[
-                        "set",
-                        "sub-delay",
-                        &(self.delay as f64 / 1000.0).to_string(),
-                    ]));
-                }
-                ui.label("Lệch tiếng:");
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut self.audio_delay)
-                            .speed(50)
-                            .suffix(" ms"),
-                    )
-                    .on_hover_text(
-                        "Dương = tiếng chậm lại, âm = tiếng sớm hơn (khớp lại tiếng với hình)",
-                    )
-                    .changed()
-                {
-                    lenh.push(l(&[
-                        "set",
-                        "audio-delay",
-                        &(self.audio_delay as f64 / 1000.0).to_string(),
-                    ]));
-                }
-                if ui.button("Đặt lệch về 0").clicked() {
-                    self.delay = 0;
-                    self.audio_delay = 0;
-                    lenh.push(l(&["set", "sub-delay", "0"]));
-                    lenh.push(l(&["set", "audio-delay", "0"]));
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Nạp phụ đề").clicked() {
-                    if let Some(s) = rfd::FileDialog::new()
-                        .add_filter("Phụ đề", &["srt", "ass", "ssa", "vtt"])
-                        .pick_file()
-                    {
-                        self.sub = Some(s);
-                        reload = true;
-                    }
-                }
-                if ui.button("Nạp lại phụ đề").clicked() {
-                    lenh.push(l(&["sub-reload"]));
-                }
-            });
-            ui.label(
-                egui::RichText::new(
-                    "Phím tắt: cách = phát/dừng • ←/→ = 10 giây (Shift 3 giây, Ctrl 1 phút) • ↑/↓ = âm lượng • \
-                     [ ] = chậm/nhanh • = tốc độ thường • F toàn màn hình • M tắt tiếng • E khung sau • V phụ đề • B đổi tiếng • L lặp A-B. \
-                     Trên cửa sổ phim: rê chuột xuống đáy để hiện thanh tua và nút, nhấp đúp = toàn màn hình.",
-                )
-                .small()
-                .weak(),
-            );
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(200));
-        }
-        if let Some(p) = &self.player {
-            for a in &lenh {
-                let a: Vec<&str> = a.iter().map(String::as_str).collect();
-                if let Err(e) = p.cmd(&a) {
-                    self.error = e.to_string();
-                }
-            }
-        }
-        if reload {
-            if let Err(e) = self.load_sub() {
-                self.error = e.to_string();
-            }
-        }
-        if ui.button("Đóng trình phát").clicked() {
-            self.player = None;
-            self.pending = false;
         }
         if !self.error.is_empty() {
             ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
         }
+    }
+}
+
+#[cfg(test)]
+mod hang_cho_tests {
+    use super::*;
+
+    fn pv(n: usize) -> Preview {
+        Preview {
+            hang_cho: (0..n)
+                .map(|i| Muc {
+                    phim: PathBuf::from(format!("{i}.mp4")),
+                    phu_de: None,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn bai_ke_theo_lap_va_tron() {
+        let mut p = pv(3);
+        p.vi_tri = 2;
+        assert_eq!(p.bai_ke(true, true), None); // hết danh sách, không lặp → dừng
+        assert_eq!(p.bai_ke(true, false), None);
+        p.lap = 1;
+        assert_eq!(p.bai_ke(true, true), Some(0));
+        p.vi_tri = 0;
+        assert_eq!(p.bai_ke(false, false), Some(2));
+        p.lap = 0;
+        assert_eq!(p.bai_ke(false, false), Some(0));
+        assert_eq!(p.bai_ke(true, false), Some(1));
+        p.tron = true;
+        for _ in 0..20 {
+            let i = p.bai_ke(true, true).unwrap();
+            assert!(i < 3 && i != 0);
+        }
+        p.xoa_hang_cho(0);
+        assert_eq!(p.hang_cho.len(), 2);
     }
 }
 
