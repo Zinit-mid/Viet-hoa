@@ -1,15 +1,20 @@
 use crate::{
     analysis::{BestWindow, Sample, Scanner},
-    Config, ExtractError,
+    check_cancel, Config, ExtractError,
 };
 use std::{
     io::{self, Read},
     path::Path,
     process::{Command, Stdio},
+    sync::atomic::AtomicBool,
     thread,
 };
 
-pub(crate) fn scan(input: &Path, config: &Config) -> Result<BestWindow, ExtractError> {
+pub(crate) fn scan(
+    input: &Path,
+    config: &Config,
+    cancel: Option<&AtomicBool>,
+) -> Result<BestWindow, ExtractError> {
     let sample_rate = config.sample_rate.to_string();
     let mut command = Command::new(&config.ffmpeg_path);
     #[cfg(windows)]
@@ -84,8 +89,8 @@ pub(crate) fn scan(input: &Path, config: &Config) -> Result<BestWindow, ExtractE
     let pcm = child
         .stdout
         .take()
-        .ok_or_else(|| io::Error::other("thiếu pipe stdout"))
-        .and_then(|stdout| read_pcm(stdout, config, &mut scanner));
+        .ok_or_else(|| ExtractError::DecodeIo(io::Error::other("thiếu pipe stdout")))
+        .and_then(|stdout| read_pcm(stdout, config, &mut scanner, cancel));
     if pcm.is_err() {
         let _ = child.kill();
     }
@@ -93,7 +98,7 @@ pub(crate) fn scan(input: &Path, config: &Config) -> Result<BestWindow, ExtractE
     let details = log
         .join()
         .unwrap_or_else(|_| String::from("không đọc được nhật ký FFmpeg"));
-    pcm.map_err(ExtractError::DecodeIo)?;
+    pcm?;
     let status = status.map_err(ExtractError::DecodeIo)?;
     if !status.success() {
         return Err(ExtractError::DecodeFailed { status, details });
@@ -109,25 +114,31 @@ fn read_log(mut stderr: impl Read) -> String {
     String::from_utf8_lossy(&captured).trim().to_owned()
 }
 
-fn read_pcm(mut source: impl Read, config: &Config, scanner: &mut Scanner) -> io::Result<()> {
+fn read_pcm(
+    mut source: impl Read,
+    config: &Config,
+    scanner: &mut Scanner,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), ExtractError> {
     let bytes_per_sample = if config.voice_filter { 8 } else { 4 };
     let frame_samples = (config.sample_rate as usize + 12) / 25; // Approximately 40 ms.
     let mut bytes = vec![0; bytes_per_sample * frame_samples];
     loop {
         let mut len = 0;
         while len < bytes.len() {
+            check_cancel(cancel)?;
             match source.read(&mut bytes[len..]) {
                 Ok(0) => break,
                 Ok(read) => len += read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+                Err(error) => return Err(ExtractError::DecodeIo(error)),
             }
         }
         if len % bytes_per_sample != 0 {
-            return Err(io::Error::new(
+            return Err(ExtractError::DecodeIo(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "mẫu f32le bị cắt dở",
-            ));
+            )));
         }
         let mut samples = Vec::with_capacity(len / bytes_per_sample);
         let mut raw_peak = 0.0_f32;
@@ -139,10 +150,10 @@ fn read_pcm(mut source: impl Read, config: &Config, scanner: &mut Scanner) -> io
                 raw
             };
             if !raw.is_finite() || !audio.is_finite() {
-                return Err(io::Error::new(
+                return Err(ExtractError::DecodeIo(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "mẫu PCM chứa NaN hoặc Infinity",
-                ));
+                )));
             }
             raw_peak = raw_peak.max(raw.abs());
             samples.push(Sample {
@@ -154,5 +165,34 @@ fn read_pcm(mut source: impl Read, config: &Config, scanner: &mut Scanner) -> io
         if len < bytes.len() {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stops_reading_an_incomplete_frame_after_cancel() {
+        struct CancelAfterRead<'a>(&'a AtomicBool);
+
+        impl Read for CancelAfterRead<'_> {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                assert!(!self.0.swap(true, std::sync::atomic::Ordering::Relaxed));
+                out[..4].fill(0);
+                Ok(4)
+            }
+        }
+
+        let cancel = AtomicBool::new(false);
+        let config = Config::default();
+        let mut scanner = Scanner::new(&config);
+        let result = read_pcm(
+            CancelAfterRead(&cancel),
+            &config,
+            &mut scanner,
+            Some(&cancel),
+        );
+        assert!(matches!(result, Err(ExtractError::Cancelled)));
     }
 }
