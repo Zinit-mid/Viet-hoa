@@ -178,7 +178,11 @@ impl Studio {
                 let tam = crate::duong_dan::du_lieu().join("tam").join("xuat_phim");
                 let _ = std::fs::remove_dir_all(&tam);
                 std::fs::create_dir_all(&tam)?;
-                std::fs::copy(&srt, tam.join("sub.srt"))?;
+                let srt_txt = std::fs::read_to_string(&srt)?;
+                std::fs::write(
+                    tam.join("sub.ass"),
+                    crate::phu_de_phim::srt_sang_ass(&srt_txt, che),
+                )?;
                 std::fs::create_dir_all(&thu_muc)?;
                 let ten: String = video
                     .file_stem()
@@ -199,15 +203,7 @@ impl Studio {
                     out = thu_muc.join(format!("{ten}_vietsub_{n}.mp4"));
                     n += 1;
                 }
-                let mut vf = String::new();
-                if let Some(t) = che {
-                    let t = (t / 100.0).clamp(0.5, 0.99);
-                    vf += &format!(
-                        "drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{:.3}:color=black:t=fill,",
-                        1.0 - t
-                    );
-                }
-                vf += "subtitles=sub.srt:force_style='FontName=Arial,FontSize=15,Outline=1.5,Shadow=0,MarginV=6,Alignment=2'";
+                let vf = "subtitles=sub.ass";
                 let mut cmd = Command::new(exe);
                 cmd.creation_flags(0x08000000)
                     .current_dir(&tam)
@@ -222,7 +218,7 @@ impl Studio {
                         "-i",
                     ])
                     .arg(&video)
-                    .args(["-map", "0:v:0", "-map", "0:a?", "-vf", &vf])
+                    .args(["-map", "0:v:0", "-map", "0:a?", "-vf", vf])
                     .args([
                         "-c:v",
                         "libx264",

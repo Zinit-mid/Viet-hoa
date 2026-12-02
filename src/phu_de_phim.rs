@@ -613,3 +613,77 @@ mod test {
         assert!(!v.dong.is_empty());
     }
 }
+
+fn gio_ass(t: &str) -> Option<String> {
+    let t = t.trim().replace(',', ".");
+    let (hms, ms) = t.split_once('.')?;
+    let mut it = hms.split(':');
+    let h: u32 = it.next()?.trim().parse().ok()?;
+    let m: u32 = it.next()?.trim().parse().ok()?;
+    let sec: u32 = it.next()?.trim().parse().ok()?;
+    let cs: u32 = format!("{:0<3}", ms.trim()).get(..3)?.parse::<u32>().ok()? / 10;
+    Some(format!("{h}:{m:02}:{sec:02}.{cs:02}"))
+}
+
+/// Đổi .srt sang .ass; nếu `che` = Some(% chiều cao) thì vẽ thêm dải đen từ mức đó xuống đáy
+/// để che chữ tiếng Anh dính sẵn trong hình (dải nằm dưới chữ Việt).
+pub fn srt_sang_ass(srt: &str, che: Option<f32>) -> String {
+    let mut o = String::from(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
+[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1.2,0,2,10,10,4,1\n\n\
+[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+    );
+    if let Some(t) = che {
+        let y = (t / 100.0).clamp(0.5, 0.99) * 288.0;
+        o += &format!(
+            "Dialogue: 0,0:00:00.00,9:59:59.00,Default,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\bord0\\shad0}}m 0 {y:.0} l 384 {y:.0} 384 288 0 288{{\\p0}}\n"
+        );
+    }
+    let text = srt.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    for kh in text.split("\n\n") {
+        let dong: Vec<&str> = kh
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| !l.is_empty())
+            .collect();
+        let Some(i) = dong.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
+        let Some((a, b)) = dong[i].split_once("-->") else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            gio_ass(a),
+            gio_ass(b.split_whitespace().next().unwrap_or("")),
+        ) else {
+            continue;
+        };
+        let nd = dong[i + 1..]
+            .iter()
+            .map(|l| l.replace('{', "(").replace('}', ")"))
+            .collect::<Vec<_>>()
+            .join("\\N");
+        if nd.is_empty() {
+            continue;
+        }
+        o += &format!("Dialogue: 1,{a},{b},Default,,0,0,0,,{nd}\n");
+    }
+    o
+}
+
+#[cfg(test)]
+mod ass_tests {
+    use super::*;
+
+    #[test]
+    fn srt_sang_ass_co_dai_che_va_loi_thoai() {
+        let srt = "\u{feff}1\n00:00:01,500 --> 00:00:03,250\nXin chào\nbạn {x}\n\n2\n00:01:00,000 --> 00:01:02,000\nHai\n";
+        let a = srt_sang_ass(srt, Some(86.0));
+        assert!(a.contains("\\p1"));
+        assert!(a.contains("m 0 248 l 384 248 384 288 0 288"));
+        assert!(a.contains("Dialogue: 1,0:00:01.50,0:00:03.25,Default,,0,0,0,,Xin chào\\Nbạn (x)"));
+        assert!(a.contains("Dialogue: 1,0:01:00.00,0:01:02.00,Default,,0,0,0,,Hai"));
+        assert!(!srt_sang_ass(srt, None).contains("\\p1"));
+    }
+}

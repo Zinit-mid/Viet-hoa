@@ -313,6 +313,8 @@ pub struct Preview {
     /// dải che bắt đầu ở bao nhiêu % chiều cao hình
     pub che_tu: f32,
     che_da: (bool, f32),
+    /// phụ đề đã nạp vào trình xem
+    sub_da_nap: bool,
     /// phim chờ mở khi thư viện video cài xong
     mo_sau: Option<(PathBuf, Option<PathBuf>)>,
 }
@@ -330,28 +332,32 @@ impl Default for Preview {
             che_bat: true,
             che_tu: 86.0,
             che_da: (false, 0.0),
+            sub_da_nap: false,
             mo_sau: None,
         }
     }
 }
 impl Preview {
-    /// Áp dải che chữ Anh lên hình (phụ đề Việt vẽ đè lên trên dải này).
-    fn ap_che(&mut self) {
-        let bat = self.che_bat && self.sub.is_some();
-        self.che_da = (bat, self.che_tu);
-        let Some(p) = &self.player else { return };
-        let vf = if bat {
-            let t = (self.che_tu / 100.0).clamp(0.5, 0.99);
-            format!(
-                "lavfi=[drawbox=x=0:y=ih*{t:.3}:w=iw:h=ih*{:.3}:color=black:t=fill]",
-                1.0 - t
-            )
-        } else {
-            String::new()
-        };
-        if let Err(e) = p.cmd(&["set", "vf", &vf]) {
-            self.error = e.to_string();
+    /// Ghi phụ đề .ass (có dải đen che chữ Anh nếu bật) và trả đường dẫn; file khác .srt dùng nguyên.
+    fn ghi_ass(&mut self) -> anyhow::Result<PathBuf> {
+        let s = self
+            .sub
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Chưa chọn phụ đề"))?;
+        self.che_da = (self.che_bat, self.che_tu);
+        let la_srt = s.extension().is_some_and(|e| e.eq_ignore_ascii_case("srt"));
+        if !la_srt {
+            return Ok(s);
         }
+        let data = std::fs::read(&s)?;
+        let text = std::str::from_utf8(&data)?;
+        anyhow::ensure!(!text.trim().is_empty(), "Phụ đề trống");
+        let che = self.che_bat.then_some(self.che_tu);
+        let dir = crate::duong_dan::du_lieu().join("tam");
+        std::fs::create_dir_all(&dir)?;
+        let out = dir.join("phu_de_xem.ass");
+        std::fs::write(&out, crate::phu_de_phim::srt_sang_ass(text, che))?;
+        Ok(out)
     }
 
     /// Mở phim bằng trình xem của app. Thiếu thư viện video thì tự tải rồi mở; lỗi khác thì mở bằng
@@ -437,27 +443,23 @@ impl Preview {
             }
         });
         self.pending = self.sub.is_some();
-        self.ap_che();
+        self.sub_da_nap = false;
         Ok(())
     }
     fn load_sub(&mut self) -> anyhow::Result<()> {
-        let s = self
-            .sub
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Chưa chọn phụ đề"))?;
-        let data = std::fs::read(s)?;
-        let text = std::str::from_utf8(&data)?;
-        anyhow::ensure!(!text.trim().is_empty(), "Phụ đề trống");
+        let f = self.ghi_ass()?;
         let p = self
             .player
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Chưa mở video"))?;
         p.cmd(&[
             "sub-add",
-            s.to_str()
+            f.to_str()
                 .ok_or_else(|| anyhow::anyhow!("Đường dẫn không hợp lệ"))?,
             "select",
-        ])
+        ])?;
+        self.sub_da_nap = true;
+        Ok(())
     }
     pub fn seek(&mut self, ms: u64) {
         if let Some(p) = &self.player {
@@ -484,9 +486,18 @@ impl Preview {
                 self.error = e.to_string();
             }
         }
-        if self.player.is_some() && self.che_da != (self.che_bat && self.sub.is_some(), self.che_tu)
-        {
-            self.ap_che();
+        if self.player.is_some() && self.sub_da_nap && self.che_da != (self.che_bat, self.che_tu) {
+            // đổi dải che: ghi lại .ass rồi nạp lại phụ đề
+            match self.ghi_ass() {
+                Ok(_) => {
+                    if let Some(p) = &self.player {
+                        if let Err(e) = p.cmd(&["sub-reload"]) {
+                            self.error = e.to_string();
+                        }
+                    }
+                }
+                Err(e) => self.error = e.to_string(),
+            }
         }
         if let Some(p) = &self.player {
             if !unsafe { IsWindow(Some(p.window)) }.as_bool()
@@ -494,6 +505,7 @@ impl Preview {
             {
                 self.player = None;
                 self.pending = false;
+                self.sub_da_nap = false;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
