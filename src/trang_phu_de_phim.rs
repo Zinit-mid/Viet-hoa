@@ -65,6 +65,7 @@ impl BaoCao for Bao {
 /// Một dòng thoại để chia người nói.
 struct DongNguoi {
     gio: f64,
+    den: f64,
     en: String,
     vi: String,
     /// "" = giọng chung
@@ -76,6 +77,9 @@ struct DsNguoi {
     dong: Vec<DongNguoi>,
     bao: String,
     dang: bool,
+    /// file phim và thư mục làm việc (để nghe giọng thật)
+    phim: Option<std::path::PathBuf>,
+    tm: Option<std::path::PathBuf>,
 }
 
 fn giong_mac_dinh_cho(nhan: &str, _so_nam: usize, chung: &str) -> String {
@@ -119,6 +123,8 @@ pub struct TrangPhuDePhim {
     thu_vien: crate::thu_vien_phim::ThuVien,
     /// thuyết minh nhiều giọng: người nói → giọng
     nhieu_giong: bool,
+    /// sau khi AI chia, nghe giọng thật (cao độ + mô hình) để sửa nam / nữ cho đúng
+    kiem_giong: bool,
     /// cửa sổ chọn người nói từng dòng đang mở
     mo_ds_nguoi: bool,
     nguoi: Vec<String>,
@@ -156,6 +162,7 @@ impl Default for TrangPhuDePhim {
             preview: Default::default(),
             thu_vien: Default::default(),
             nhieu_giong: false,
+            kiem_giong: true,
             mo_ds_nguoi: false,
             nguoi: Vec::new(),
             giong_nguoi: HashMap::new(),
@@ -292,7 +299,7 @@ impl TrangPhuDePhim {
             g.bao = "Đang nạp thoại phim...".into();
         }
         std::thread::spawn(move || {
-            let kq = (|| -> anyhow::Result<Vec<DongNguoi>> {
+            let kq = (|| -> anyhow::Result<(Vec<DongNguoi>, Option<std::path::PathBuf>, std::path::PathBuf)> {
                 if nguon.is_empty() {
                     anyhow::bail!("dán link phim hoặc chọn file phim trước");
                 }
@@ -300,22 +307,28 @@ impl TrangPhuDePhim {
                 if v.dong.is_empty() {
                     anyhow::bail!("chưa có phụ đề – bấm Tạo phụ đề tiếng Việt trước");
                 }
-                Ok(v.dong
+                let phim = v.phim.as_ref().map(|p| p.duong_dan.clone());
+                let ds_dong = v
+                    .dong
                     .iter()
-                    .map(|(a, _, c)| DongNguoi {
+                    .map(|(a, b, c)| DongNguoi {
                         gio: *a,
+                        den: *b,
                         en: c.clone(),
                         vi: v.viec.tim(c).unwrap_or_default(),
                         nguoi: String::new(),
                     })
-                    .collect())
+                    .collect();
+                Ok((ds_dong, phim, v.thu_muc_phim()))
             })();
             let mut g = ds.lock().unwrap();
             g.dang = false;
             match kq {
-                Ok(d) => {
+                Ok((d, phim, tm)) => {
                     g.bao = format!("Đã nạp {} dòng thoại.", d.len());
                     g.dong = d;
+                    g.phim = phim;
+                    g.tm = Some(tm);
                 }
                 Err(e) => g.bao = format!("Lỗi: {e}"),
             }
@@ -325,6 +338,7 @@ impl TrangPhuDePhim {
     /// AI local đoán người nói cho từng dòng (nhường GPU cho VieNeu: AI chạy xong mới thuyết minh).
     fn ai_chia(&self) {
         let ds = self.ds.clone();
+        let kiem = self.kiem_giong;
         {
             let mut g = ds.lock().unwrap();
             if g.dang || g.dong.is_empty() {
@@ -334,7 +348,7 @@ impl TrangPhuDePhim {
             g.bao = "AI đang chia người nói...".into();
         }
         std::thread::spawn(move || {
-            let kq = (|| -> anyhow::Result<usize> {
+            let kq = (|| -> anyhow::Result<(usize, String)> {
                 crate::ai_local::tu_mo(&|m| ds.lock().unwrap().bao = m.to_string())?;
                 let cau: Vec<(String, String)> = ds
                     .lock()
@@ -364,16 +378,37 @@ impl TrangPhuDePhim {
                     ds.lock().unwrap().bao =
                         format!("AI đang chia người nói {}/{}", nhan.len(), cau.len());
                 }
+                let mut them = String::new();
+                if kiem {
+                    let (phim, tm, doan) = {
+                        let g = ds.lock().unwrap();
+                        (
+                            g.phim.clone(),
+                            g.tm.clone(),
+                            g.dong.iter().map(|d| (d.gio, d.den)).collect::<Vec<_>>(),
+                        )
+                    };
+                    if let (Some(phim), Some(tm)) = (phim, tm) {
+                        let bao = |m: &str| ds.lock().unwrap().bao = m.to_string();
+                        match crate::gioi_tinh_giong::kiem_tra(&phim, &tm, &doan, &mut nhan, &bao) {
+                            Ok(t) => them = t,
+                            Err(e) => {
+                                them =
+                                    format!("Không nghe được giọng thật ({e}) – giữ nhãn của AI.")
+                            }
+                        }
+                    }
+                }
                 let mut g = ds.lock().unwrap();
                 for (d, n) in g.dong.iter_mut().zip(&nhan) {
                     d.nguoi = n.clone();
                 }
-                Ok(nhan.len())
+                Ok((nhan.len(), them))
             })();
             let mut g = ds.lock().unwrap();
             g.dang = false;
             g.bao = match kq {
-                Ok(n) => format!("Xong: đã chia người nói cho {n} dòng. Xem lại bên dưới, sửa người nói của từng dòng hoặc giọng của từng người nếu chưa ưng."),
+                Ok((n, them)) => format!("Xong: đã chia người nói cho {n} dòng. {them}\nXem lại bên dưới, sửa người nói của từng dòng hoặc giọng của từng người nếu chưa ưng."),
                 Err(e) => format!("Lỗi: {e}"),
             };
         });
@@ -911,6 +946,11 @@ impl TrangPhuDePhim {
             {
                 self.ai_chia();
             }
+            crate::kieu::cong_tac(
+                ui,
+                &mut self.kiem_giong,
+                "Nghe giọng thật để sửa nam / nữ (chậm hơn, lần đầu tải mô hình ~100 MB)",
+            );
             if ui.button("+ Thêm người nói").clicked() {
                 let ten = format!("Người {}", self.nguoi.len() + 1);
                 self.giong_nguoi.insert(ten.clone(), self.giong.clone());

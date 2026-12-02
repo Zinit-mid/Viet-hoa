@@ -214,3 +214,9 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 
 ## v0.6.17
 - Người dùng chọn thêm "chế độ nhanh" cho xóa chữ AI (xếp trên 0.6.16). Công tắc trong khối "XÓA PHỤ ĐỀ TIẾNG ANH…" (`Che.nhanh`, lưu `che_chu_anh.json`): bật thì chạy video-subtitle-remover với `--inpaint-mode sttn-det` (dò chữ bằng Paddle trên CPU rồi chỉ vẽ lại khung có chữ), tắt thì `sttn-auto` (mọi khung, chậm hơn nhưng chắc). Chưa đo thật trên máy người dùng: phim thử là 22 phút, 41.202 khung, `sttn-auto` ~12 khung/giây ≈ 1 giờ.
+
+## v0.6.18
+- Người dùng chọn cách 1 + 2 để AI nhận nam / nữ chính xác hơn khi thuyết minh nhiều giọng. Trước đây phim chỉ dùng AI chữ (qwen3) đoán nam / nữ từ lời thoại. Nay `gioi_tinh_giong.rs`: sau khi AI chia, tách tiếng phim (FFmpeg 16 kHz), đo cao độ F0 từng câu (`cd_giong::cao_do`, như bên game) và cho mô hình `moorlee/gender-voice-classifier-ecapa` (ECAPA + logistic, ghim revision) nghe qua `scripts\gioi_tinh_giong.py`. Chỉ khi cả F0 và mô hình ĐỀU nói ngược nhãn AI thì mới đổi (cả nhân vật nếu ≥3 câu đo được; từng dòng lẻ nếu mô hình rất chắc ≥92% và F0 không phản đối). Hai bên bất đồng thì giữ nhãn AI và báo để người dùng tự sửa.
+- Công tắc "Nghe giọng thật để sửa nam / nữ" cạnh nút "2. AI chia người nói" (mặc định bật). Lần đầu tự `pip install speechbrain scikit-learn joblib huggingface_hub` và tải ~100 MB mô hình; lỗi gì thì chỉ dùng F0 và nói rõ.
+- File .pkl của mô hình được nạp bằng bộ nạp giới hạn lớp (chỉ StandardScaler / LogisticRegression / mảng số), gặp thứ lạ thì từ chối; đòi `clf.classes_ == [0, 1]` mới tin cột "nữ".
+- CHƯA thử trên giọng thật: định dạng .pkl, thứ tự lớp và ngưỡng đều lấy từ mô tả của tác giả (sandbox không vào được huggingface.co). Phần quyết định (`sua_nhan`) có test.
