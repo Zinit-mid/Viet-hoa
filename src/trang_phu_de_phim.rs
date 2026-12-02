@@ -116,6 +116,7 @@ fn chon_giong(ui: &mut egui::Ui, id: &str, hien: &mut String, kho: &[String]) {
 pub struct TrangPhuDePhim {
     studio: crate::video_studio::Studio,
     preview: crate::video_preview::Preview,
+    thu_vien: crate::thu_vien_phim::ThuVien,
     /// thuyết minh nhiều giọng: người nói → giọng
     nhieu_giong: bool,
     /// cửa sổ chọn người nói từng dòng đang mở
@@ -140,8 +141,12 @@ pub struct TrangPhuDePhim {
     chi_thu: bool,
     /// nhờ AI local rút gọn câu thuyết minh quá dài
     ai_rut_gon: bool,
+    /// dời giọng thuyết minh (giây): âm = sớm hơn
+    lech_giong: f64,
     /// bảng cách đọc tên riêng (mỗi dòng: Tên => cách viết để đọc)
     ten_doc: String,
+    /// vùng chữ Anh dính trong hình để AI xóa
+    che: pdp::Che,
 }
 
 impl Default for TrangPhuDePhim {
@@ -149,6 +154,7 @@ impl Default for TrangPhuDePhim {
         Self {
             studio: Default::default(),
             preview: Default::default(),
+            thu_vien: Default::default(),
             nhieu_giong: false,
             mo_ds_nguoi: false,
             nguoi: Vec::new(),
@@ -168,11 +174,13 @@ impl Default for TrangPhuDePhim {
             cuong_do: 0.7,
             chi_thu: false,
             ai_rut_gon: false,
+            lech_giong: 0.0,
             ten_doc: crate::thuyet_minh::doc_ten_doc()
                 .iter()
                 .map(|(a, b)| format!("{a} => {b}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
+            che: pdp::Che::doc(),
         }
     }
 }
@@ -231,10 +239,23 @@ impl TrangPhuDePhim {
             self.preview.mo(&p, s.as_deref());
         }
         self.preview.poll_close(ctx);
+        if self.preview.dang_mo() {
+            if let Some(m) = self.preview.dang_phat() {
+                let p = m.phim.clone();
+                self.thu_vien.ghi_gan_day(&p);
+            }
+        }
     }
+    /// Trang Trình phát video (thư viện kiểu Media Player).
     pub fn ve_video(&mut self, ui: &mut egui::Ui) {
-        let (video, sub) = self.video_hien_tai();
-        self.preview.ve(ui, video.as_deref(), sub.as_deref());
+        self.thu_vien.ve(ui, &mut self.preview);
+    }
+    /// Thanh phát nhỏ ở đáy app.
+    pub fn ve_thanh_mini(&mut self, ui: &mut egui::Ui) {
+        self.thu_vien.ve_thanh_mini(ui, &mut self.preview);
+    }
+    pub fn dang_phat_phim(&self) -> bool {
+        self.preview.dang_mo()
     }
     pub fn ve_studio(&mut self, ui: &mut egui::Ui) {
         let (video, sub) = self.video_hien_tai();
@@ -395,6 +416,7 @@ impl TrangPhuDePhim {
             } else {
                 HashMap::new()
             },
+            lech: self.lech_giong,
         };
         let ai_rut_gon = self.ai_rut_gon;
         let (tt, dung) = (self.tt.clone(), self.dung.clone());
@@ -497,6 +519,10 @@ impl TrangPhuDePhim {
                         k.phim_moi.display(),
                         k.bao_cao.display()
                     );
+                    // chép phụ đề Việt cùng tên phim thuyết minh để VLC / trình phát khác tự hiện
+                    if let Some(s) = t.srt.clone() {
+                        let _ = std::fs::copy(&s, k.phim_moi.with_extension("srt"));
+                    }
                     t.phim_tm = Some(k.phim_moi);
                 }
                 Ok(None) => (t.thong_bao, t.loi) = ("Đã dừng – bấm lại để làm tiếp.".into(), true),
@@ -616,11 +642,12 @@ impl TrangPhuDePhim {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(300));
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let rong = (ui.available_width() - 180.0).clamp(160.0, 560.0);
             ui.add_enabled(
                 !ban,
                 egui::TextEdit::singleline(&mut self.nguon)
-                    .desired_width(560.0)
+                    .desired_width(rong)
                     .hint_text("link phim hoặc đường dẫn file..."),
             );
             if ui
@@ -659,7 +686,7 @@ impl TrangPhuDePhim {
             );
         }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if crate::kieu::nut_tien_do(
                 ui,
                 "phu_de_phim",
@@ -701,8 +728,7 @@ impl TrangPhuDePhim {
                         .set_title("Chọn thư mục để xuất phim")
                         .pick_folder()
                     {
-                        let che = self.preview.che_bat.then_some(self.preview.che_tu);
-                        self.studio.xuat_nhanh(v, s, che, d);
+                        self.studio.xuat_nhanh(v, s, d);
                     }
                 }
             }
@@ -718,18 +744,7 @@ impl TrangPhuDePhim {
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut self.preview.che_bat,
-                "Che chữ phụ đề tiếng Anh dính sẵn trong phim (khi xem và khi xuất)",
-            );
-            if self.preview.che_bat {
-                ui.add(
-                    egui::Slider::new(&mut self.preview.che_tu, 70.0..=97.0)
-                        .text("dải che bắt đầu ở % chiều cao"),
-                );
-            }
-        });
+        self.ve_xoa_chu_anh(ui, ban);
         let (xuat_ban, xuat_tb) = self.studio.trang_thai();
         if xuat_ban {
             ui.ctx()
@@ -801,12 +816,17 @@ impl TrangPhuDePhim {
                 }
                 crate::kieu::cong_tac(ui, &mut self.ai_rut_gon, "AI local rút gọn câu quá dài để đọc kịp (cần mở Ollama; AI tự tắt trước khi VieNeu đọc)");
                 crate::kieu::cong_tac(ui, &mut self.chi_thu, "Chỉ làm thử 10 dòng đầu (phần còn lại giữ nguyên tiếng gốc – bỏ chọn để làm cả phim)");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Giọng đọc sớm / muộn:");
+                    ui.add(egui::DragValue::new(&mut self.lech_giong).speed(0.05).range(-3.0..=3.0).suffix(" giây").fixed_decimals(2))
+                        .on_hover_text("Nếu giọng vẫn đọc chậm hơn miệng nhân vật: đặt số âm (vd -0,5) rồi bấm Tạo thuyết minh lại. Số dương = đọc muộn hơn.");
+                });
                 ui.label(RichText::new("Cách đọc tên riêng: tên không ghi ở đây được đọc nguyên văn tiếng Anh. Muốn đọc khác thì thêm dòng `Tên => cách viết`, vd `Jess => Giét`.").small().weak());
                 if ui.add(egui::TextEdit::multiline(&mut self.ten_doc).desired_rows(3).desired_width(f32::INFINITY).hint_text("Jess => Giét")).changed() {
                     let _ = std::fs::write(crate::thuyet_minh::tep_ten_doc(), &self.ten_doc);
                 }
             });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if crate::kieu::nut_tien_do(
                         ui,
                         "phu_de_phim",
@@ -822,13 +842,17 @@ impl TrangPhuDePhim {
                         .clicked()
                     {
                         if let Some(p) = &phim_tm {
-                            self.preview.mo(p, None);
+                            // phim thuyết minh vẫn hiện phụ đề Việt
+                            self.preview.mo(p, srt.as_deref());
                         }
                     }
                     if ui
                         .add_enabled(
                             phim_tm.is_some(),
                             egui::Button::new("Xuất phim thuyết minh ra thư mục..."),
+                        )
+                        .on_hover_text(
+                            "Phim hoàn chỉnh: giọng thuyết minh + phụ đề Việt in vào hình",
                         )
                         .clicked()
                     {
@@ -837,7 +861,12 @@ impl TrangPhuDePhim {
                                 .set_title("Chọn thư mục để xuất phim thuyết minh")
                                 .pick_folder()
                             {
-                                self.xuat_chep(p.clone(), d);
+                                match srt.as_ref().filter(|s| s.is_file()) {
+                                    Some(s) => {
+                                        self.studio.xuat_nhanh(p, s, d);
+                                    }
+                                    None => self.xuat_chep(p.clone(), d),
+                                }
                             }
                         }
                     }
@@ -1063,6 +1092,113 @@ fn chay(
         }
     }
     Ok(())
+}
+
+impl TrangPhuDePhim {
+    /// Khối "Xóa phụ đề tiếng Anh trong hình phim bằng AI" (video-subtitle-remover, chạy trên card đồ họa).
+    fn ve_xoa_chu_anh(&mut self, ui: &mut egui::Ui, ban: bool) {
+        ui.add_space(8.0);
+        crate::kieu::khoi(
+            ui,
+            "XÓA PHỤ ĐỀ TIẾNG ANH IN SẴN TRONG HÌNH (AI)",
+            |ui| {
+                ui.label(
+                RichText::new(
+                    "Chỉ cần khi phim có chữ tiếng Anh in cứng trong hình (bấm tắt phụ đề mà chữ vẫn còn). \
+AI tìm từng chữ ở phần dưới khung hình rồi vẽ lại nền phía sau – không che, không làm mờ cả dải. \
+Xong app dùng phim mới (tên …_khongsub.mp4) cho Mở phim, Xuất phim và Thuyết minh.\n\
+Lần đầu app tải công cụ AI khoảng 4–5 GB. Phim 2 tiếng có thể mất 1–3 giờ.",
+                )
+                .small()
+                .weak(),
+            );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Chữ Anh nằm từ");
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.che.tu, 40.0..=95.0)
+                                .suffix(" % chiều cao")
+                                .fixed_decimals(0),
+                        )
+                        .on_hover_text(
+                            "Tính từ mép trên khung hình. 70 % = chỉ tìm chữ ở 30 % phía dưới.",
+                        )
+                        .changed()
+                    {
+                        self.che.luu();
+                    }
+                    ui.label("xuống đáy hình");
+                });
+                let co_phim = self.video_hien_tai().0.is_some();
+                ui.horizontal_wrapped(|ui| {
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "phu_de_phim",
+                        "Xóa phụ đề tiếng Anh",
+                        "Đang xóa",
+                        crate::kieu::VANG,
+                        !ban && co_phim,
+                    ) {
+                        self.xoa_chu_anh();
+                    }
+                    if !crate::xoa_phu_de::da_cai() {
+                        ui.label(RichText::new("(chưa tải công cụ AI)").small().weak());
+                    }
+                });
+            },
+        );
+    }
+
+    fn xoa_chu_anh(&mut self) {
+        let Some(phim) = self.video_hien_tai().0 else {
+            return;
+        };
+        {
+            let mut t = self.tt.lock().unwrap();
+            if t.dang_ban {
+                return;
+            }
+            bat_viec_giu_phim(&mut t, "Đang chuẩn bị xóa phụ đề tiếng Anh...");
+        }
+        let (tt, dung, tu) = (self.tt.clone(), self.dung.clone(), self.che.tu);
+        dung.store(false, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let _thuc = duong_dan::GiuMayThuc::moi();
+            let (a, b) = (tt.clone(), tt.clone());
+            let kq = (|| -> anyhow::Result<PathBuf> {
+                let _gpu = crate::ai_local::KhoaLongTieng::vao()?;
+                crate::xoa_phu_de::xoa(
+                    &phim,
+                    tu,
+                    &dung,
+                    &move |s| a.lock().unwrap().thong_bao = s.to_string(),
+                    &move |x| b.lock().unwrap().tien = x,
+                )
+            })();
+            let mut t = tt.lock().unwrap();
+            t.dang_ban = false;
+            match kq {
+                Ok(moi) => {
+                    t.xong = true;
+                    t.thong_bao = format!("Xong ✓ Đã xóa phụ đề tiếng Anh: {}", moi.display());
+                    let srt = t
+                        .srt
+                        .clone()
+                        .or_else(|| Some(phim.with_extension("srt")).filter(|s| s.is_file()));
+                    if let Some(s) = srt {
+                        let _ = std::fs::copy(&s, moi.with_extension("srt"));
+                        t.srt = Some(s);
+                    }
+                    t.phim = Some(moi);
+                }
+                Err(_) if dung.load(Ordering::SeqCst) => {
+                    (t.thong_bao, t.loi) = ("Đã dừng xóa phụ đề.".into(), true)
+                }
+                Err(e) => (t.thong_bao, t.loi) = (format!("Không xóa được phụ đề: {e}"), true),
+            }
+            duong_dan::nhat_ky(&format!("Xóa phụ đề Anh: {}", t.thong_bao));
+        });
+    }
 }
 
 #[cfg(test)]

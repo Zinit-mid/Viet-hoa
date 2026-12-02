@@ -73,6 +73,28 @@ pub fn nhe_ho() -> FontFamily {
     FontFamily::Name("nhe".into())
 }
 
+/// Bộ biểu tượng của Windows (Segoe Fluent Icons trên Windows 11, Segoe MDL2 Assets trên Windows 10).
+pub fn bieu_tuong_ho() -> FontFamily {
+    FontFamily::Name("bieu_tuong".into())
+}
+
+/// Một biểu tượng Windows (mã ký tự trong bộ Segoe Fluent Icons / MDL2) cỡ `co`.
+pub fn bieu_tuong(ma: char, co: f32) -> RichText {
+    RichText::new(ma.to_string())
+        .family(bieu_tuong_ho())
+        .size(co)
+}
+
+/// Đường dẫn file font biểu tượng có trên máy (Windows 11 trước, rồi Windows 10).
+pub fn file_font_bieu_tuong() -> Option<std::path::PathBuf> {
+    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+    let fonts = std::path::PathBuf::from(windir).join("Fonts");
+    ["SegoeIcons.ttf", "segmdl2.ttf"]
+        .iter()
+        .map(|f| fonts.join(f))
+        .find(|p| p.is_file())
+}
+
 /// Chữ đậm (IBM Plex Sans SemiBold).
 pub fn dam(s: impl Into<String>) -> RichText {
     RichText::new(s).family(dam_ho())
@@ -129,6 +151,15 @@ pub fn ap_dung(ctx: &egui::Context) {
             }
         }
     }
+    // biểu tượng nút trình phát lấy từ font của Windows (không có thì dùng ký hiệu dự phòng của egui)
+    let mut bt = Vec::new();
+    if let Some(b) = file_font_bieu_tuong().and_then(|p| std::fs::read(p).ok()) {
+        f.font_data
+            .insert("bieu_tuong".into(), Arc::new(egui::FontData::from_owned(b)));
+        bt.push("bieu_tuong".to_string());
+    }
+    bt.extend(["plex".to_string(), "viet".to_string()]);
+    f.families.insert(bieu_tuong_ho(), bt);
     ctx.set_fonts(f);
 
     ctx.style_mut(|s| {

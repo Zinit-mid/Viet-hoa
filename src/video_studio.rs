@@ -11,7 +11,7 @@ use std::{
 };
 
 /// ffmpeg.exe của app: `cong_cu\ffmpeg\bin\ffmpeg.exe` (chuẩn), hoặc `cong_cu\ffmpeg\ffmpeg.exe`.
-fn tim_ffmpeg() -> PathBuf {
+pub fn tim_ffmpeg() -> PathBuf {
     let g = crate::duong_dan::cong_cu().join("ffmpeg");
     let chuan = g.join("bin").join("ffmpeg.exe");
     if chuan.is_file() {
@@ -154,14 +154,8 @@ impl Studio {
     }
 
     /// Xuất phim kèm phụ đề tiếng Việt in thẳng vào hình ra thư mục `thu_muc`.
-    /// `che` = Some(%) → phủ dải đen từ % chiều cao xuống đáy để che chữ Anh dính sẵn trong phim.
-    pub fn xuat_nhanh(
-        &self,
-        video: &std::path::Path,
-        srt: &std::path::Path,
-        che: Option<f32>,
-        thu_muc: PathBuf,
-    ) {
+    /// Phim đã thuyết minh cũng xuất qua đây để có đủ giọng Việt + phụ đề Việt.
+    pub fn xuat_nhanh(&self, video: &std::path::Path, srt: &std::path::Path, thu_muc: PathBuf) {
         if self.busy.load(Ordering::SeqCst) {
             return;
         }
@@ -203,10 +197,7 @@ impl Studio {
                     out = thu_muc.join(format!("{ten}_vietsub_{n}.mp4"));
                     n += 1;
                 }
-                let vf = match che {
-                    Some(t) => format!("{},subtitles=sub.ass", crate::phu_de_phim::loc_che(t)),
-                    None => "subtitles=sub.ass".to_string(),
-                };
+                let vf = "subtitles=sub.ass";
                 let mut cmd = Command::new(exe);
                 cmd.creation_flags(0x08000000)
                     .current_dir(&tam)
@@ -221,7 +212,7 @@ impl Studio {
                         "-i",
                     ])
                     .arg(&video)
-                    .args(["-map", "0:v:0", "-map", "0:a?", "-vf", &vf])
+                    .args(["-map", "0:v:0", "-map", "0:a?", "-vf", vf])
                     .args([
                         "-c:v",
                         "libx264",

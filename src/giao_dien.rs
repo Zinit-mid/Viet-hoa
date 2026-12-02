@@ -560,6 +560,16 @@ impl eframe::App for App {
             self.cot_phai(ctx);
         }
 
+        if self.trang == Trang::Video || self.phu_de_phim.dang_phat_phim() {
+            egui::TopBottomPanel::bottom("thanh_phat_mini")
+                .frame(
+                    egui::Frame::NONE
+                        .fill(egui::Color32::from_rgb(28, 26, 34))
+                        .inner_margin(egui::Margin::symmetric(16, 6)),
+                )
+                .show(ctx, |ui| self.phu_de_phim.ve_thanh_mini(ui));
+        }
+
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                 left: 12,
