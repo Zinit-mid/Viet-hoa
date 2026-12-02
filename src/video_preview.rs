@@ -338,6 +338,21 @@ impl Default for Preview {
     }
 }
 impl Preview {
+    /// Che chữ Anh bằng nền lấy từ hình xung quanh (cần tắt giải mã phần cứng để bộ lọc ăn).
+    fn ap_che(&mut self) {
+        self.che_da = (self.che_bat, self.che_tu);
+        let Some(p) = &self.player else { return };
+        let vf = if self.che_bat && self.sub.is_some() {
+            format!("lavfi=[{}]", crate::phu_de_phim::loc_che(self.che_tu))
+        } else {
+            String::new()
+        };
+        let _ = p.cmd(&["set", "hwdec", "no"]);
+        if let Err(e) = p.cmd(&["set", "vf", &vf]) {
+            self.error = e.to_string();
+        }
+    }
+
     /// Ghi phụ đề .ass (có dải đen che chữ Anh nếu bật) và trả đường dẫn; file khác .srt dùng nguyên.
     fn ghi_ass(&mut self) -> anyhow::Result<PathBuf> {
         let s = self
@@ -352,11 +367,10 @@ impl Preview {
         let data = std::fs::read(&s)?;
         let text = std::str::from_utf8(&data)?;
         anyhow::ensure!(!text.trim().is_empty(), "Phụ đề trống");
-        let che = self.che_bat.then_some(self.che_tu);
         let dir = crate::duong_dan::du_lieu().join("tam");
         std::fs::create_dir_all(&dir)?;
         let out = dir.join("phu_de_xem.ass");
-        std::fs::write(&out, crate::phu_de_phim::srt_sang_ass(text, che))?;
+        std::fs::write(&out, crate::phu_de_phim::srt_sang_ass(text, None))?;
         Ok(out)
     }
 
@@ -459,6 +473,7 @@ impl Preview {
             "select",
         ])?;
         self.sub_da_nap = true;
+        self.ap_che();
         Ok(())
     }
     pub fn seek(&mut self, ms: u64) {
@@ -487,17 +502,7 @@ impl Preview {
             }
         }
         if self.player.is_some() && self.sub_da_nap && self.che_da != (self.che_bat, self.che_tu) {
-            // đổi dải che: ghi lại .ass rồi nạp lại phụ đề
-            match self.ghi_ass() {
-                Ok(_) => {
-                    if let Some(p) = &self.player {
-                        if let Err(e) = p.cmd(&["sub-reload"]) {
-                            self.error = e.to_string();
-                        }
-                    }
-                }
-                Err(e) => self.error = e.to_string(),
-            }
+            self.ap_che();
         }
         if let Some(p) = &self.player {
             if !unsafe { IsWindow(Some(p.window)) }.as_bool()

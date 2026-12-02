@@ -672,6 +672,17 @@ Style: Default,Arial,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,
     o
 }
 
+/// Bộ lọc ffmpeg che chữ Anh: lấy dải hình ngay phía trên mức `t`% chiều cao, kéo giãn phủ xuống đáy
+/// rồi làm mờ, nên nền giống môi trường xung quanh (không phải khung đen). Kết thúc bằng bộ lọc `overlay`.
+pub fn loc_che(t: f32) -> String {
+    let t = (t / 100.0).clamp(0.5, 0.97);
+    format!(
+        "split[m][b];[b]crop=iw:ih*0.03:0:ih*{:.3}[c];[c][m]scale2ref=w=main_w:h=main_h*{:.3}[s][m2];[s]gblur=sigma=10[s2];[m2][s2]overlay=0:main_h*{t:.3}",
+        t - 0.03,
+        1.0 - t
+    )
+}
+
 #[cfg(test)]
 mod ass_tests {
     use super::*;
@@ -685,5 +696,6 @@ mod ass_tests {
         assert!(a.contains("Dialogue: 1,0:00:01.50,0:00:03.25,Default,,0,0,0,,Xin chào\\Nbạn (x)"));
         assert!(a.contains("Dialogue: 1,0:01:00.00,0:01:02.00,Default,,0,0,0,,Hai"));
         assert!(!srt_sang_ass(srt, None).contains("\\p1"));
+        assert!(loc_che(86.0).contains("overlay=0:main_h*0.860"));
     }
 }

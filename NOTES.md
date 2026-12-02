@@ -175,6 +175,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Sửa: mở phim từ trang Phụ đề phim không nạp phụ đề Việt (việc nạp `pending` chỉ chạy ở trang Video) → chuyển vào `Preview::poll_close`. Mở lại app vẫn tìm lại phim + `<phim>.srt` đã tạo (`video_hien_tai`).
 
 ## v0.6.9
-- Sửa: dải đen che chữ Anh không hiện trong trình xem (mpv `vf drawbox` không ăn với giải mã phần cứng). Nay vẽ dải ngay trong phụ đề: `phu_de_phim::srt_sang_ass` đổi .srt → .ass (dải đen layer 0 từ `che_tu`% xuống đáy + chữ Việt layer 1). Trình xem nạp `tam\phu_de_xem.ass`, đổi ô che / thanh trượt thì ghi lại và `sub-reload`.
-- Xuất phim: ffmpeg `subtitles=sub.ass` (bỏ drawbox + force_style).
-- Chưa thử trên Windows.
+- Che chữ Anh dính sẵn trong phim bằng NỀN LẤY TỪ HÌNH (không phải khung đen): `phu_de_phim::loc_che` cắt dải 3% ngay trên mức `che_tu`, kéo giãn xuống đáy, làm mờ (gblur) rồi overlay. Đã thử ffmpeg thật trên ảnh mẫu.
+- Xuất phim: `-vf <loc_che>,subtitles=sub.ass`. Trình xem: `ap_che` đặt `hwdec=no` + `vf=lavfi` (đổi hwdec vì bộ lọc không ăn khi giải mã phần cứng); phụ đề srt → `tam\phu_de_xem.ass` (`srt_sang_ass`, tùy chọn dải đen vẫn còn nhưng không dùng).
+- Chưa thử trong trình xem trên Windows.
