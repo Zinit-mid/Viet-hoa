@@ -97,6 +97,8 @@ pub struct TrangPhuDePhim {
     preview: crate::video_preview::Preview,
     /// thuyết minh nhiều giọng: người nói → giọng
     nhieu_giong: bool,
+    /// cửa sổ chọn người nói từng dòng đang mở
+    mo_ds_nguoi: bool,
     nguoi: Vec<String>,
     giong_nguoi: HashMap<String, String>,
     ds: Arc<Mutex<DsNguoi>>,
@@ -127,6 +129,7 @@ impl Default for TrangPhuDePhim {
             studio: Default::default(),
             preview: Default::default(),
             nhieu_giong: false,
+            mo_ds_nguoi: false,
             nguoi: Vec::new(),
             giong_nguoi: HashMap::new(),
             ds: Arc::new(Mutex::new(DsNguoi::default())),
@@ -796,45 +799,72 @@ impl TrangPhuDePhim {
         }
         if so > 0 {
             ui.add_space(4.0);
-            ui.label(
-                RichText::new(format!("Người nói từng dòng ({so} dòng) – bấm để đổi:")).strong(),
-            );
-            let h = ui.text_style_height(&egui::TextStyle::Body) + 10.0;
-            let mut g = self.ds.lock().unwrap();
-            egui::ScrollArea::vertical()
-                .id_salt("ds_nguoi")
-                .max_height(300.0)
-                .auto_shrink([false, true])
-                .show_rows(ui, h, so, |ui, r| {
-                    for i in r {
-                        let d = &mut g.dong[i];
-                        ui.horizontal(|ui| {
-                            if ui.small_button(format!("{:>5.0}s", d.gio)).clicked() {
-                                self.preview.seek((d.gio.max(0.0) * 1000.0) as u64);
-                            }
-                            egui::ComboBox::from_id_salt(("dn", i))
-                                .selected_text(if d.nguoi.is_empty() {
-                                    "(giọng chung)".to_string()
-                                } else {
-                                    d.nguoi.clone()
-                                })
-                                .width(130.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut d.nguoi,
-                                        String::new(),
-                                        "(giọng chung)",
-                                    );
-                                    for n in &nguoi {
-                                        ui.selectable_value(&mut d.nguoi, n.clone(), n);
-                                    }
-                                });
-                            let t: String = d.vi.chars().take(70).collect();
-                            ui.label(t);
-                        });
-                    }
-                });
+            if ui
+                .button(format!("Chọn người nói từng dòng ({so} dòng)..."))
+                .on_hover_text("Mở cửa sổ liệt kê tất cả các dòng để chọn người nói cho dễ")
+                .clicked()
+            {
+                self.mo_ds_nguoi = true;
+            }
+            self.cua_so_nguoi_tung_dong(ui.ctx(), &nguoi, so);
         }
+    }
+
+    /// Cửa sổ riêng liệt kê mọi dòng thoại: bấm giây để tua phim, chọn người nói cho từng dòng.
+    fn cua_so_nguoi_tung_dong(&mut self, ctx: &egui::Context, nguoi: &[String], so: usize) {
+        if !self.mo_ds_nguoi {
+            return;
+        }
+        let mut mo = true;
+        egui::Window::new(format!("Người nói từng dòng ({so} dòng)"))
+            .open(&mut mo)
+            .default_size([860.0, 600.0])
+            .min_size([520.0, 300.0])
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("Bấm số giây để tua phim tới dòng đó; chọn người nói ở ô giữa.")
+                        .small()
+                        .weak(),
+                );
+                ui.add_space(4.0);
+                let h = ui.text_style_height(&egui::TextStyle::Body) + 10.0;
+                let mut g = self.ds.lock().unwrap();
+                egui::ScrollArea::vertical()
+                    .id_salt("ds_nguoi_cua_so")
+                    .auto_shrink([false, false])
+                    .show_rows(ui, h, so.min(g.dong.len()), |ui, r| {
+                        for i in r {
+                            let d = &mut g.dong[i];
+                            ui.horizontal(|ui| {
+                                if ui.small_button(format!("{:>5.0}s", d.gio)).clicked() {
+                                    self.preview.seek((d.gio.max(0.0) * 1000.0) as u64);
+                                }
+                                egui::ComboBox::from_id_salt(("dn", i))
+                                    .selected_text(if d.nguoi.is_empty() {
+                                        "(giọng chung)".to_string()
+                                    } else {
+                                        d.nguoi.clone()
+                                    })
+                                    .width(140.0)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut d.nguoi,
+                                            String::new(),
+                                            "(giọng chung)",
+                                        );
+                                        for n in nguoi {
+                                            ui.selectable_value(&mut d.nguoi, n.clone(), n);
+                                        }
+                                    });
+                                let t: String = d.vi.chars().take(120).collect();
+                                ui.label(t);
+                            });
+                        }
+                    });
+            });
+        self.mo_ds_nguoi = mo;
     }
 }
 
