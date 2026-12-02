@@ -10,6 +10,21 @@ use std::{
     },
 };
 
+/// ffmpeg.exe của app: `cong_cu\ffmpeg\bin\ffmpeg.exe` (chuẩn), hoặc `cong_cu\ffmpeg\ffmpeg.exe`.
+fn tim_ffmpeg() -> PathBuf {
+    let g = crate::duong_dan::cong_cu().join("ffmpeg");
+    let chuan = g.join("bin").join("ffmpeg.exe");
+    if chuan.is_file() {
+        return chuan;
+    }
+    let phu = g.join("ffmpeg.exe");
+    if phu.is_file() {
+        phu
+    } else {
+        chuan
+    }
+}
+
 #[derive(Default)]
 pub struct Studio {
     files: Vec<PathBuf>,
@@ -157,9 +172,7 @@ impl Studio {
         *status.lock().unwrap() = "Đang chuẩn bị xuất phim…".into();
         std::thread::spawn(move || {
             let kq = (|| -> anyhow::Result<PathBuf> {
-                let exe = crate::duong_dan::cong_cu()
-                    .join("ffmpeg")
-                    .join("ffmpeg.exe");
+                let exe = tim_ffmpeg();
                 anyhow::ensure!(exe.is_file(), "Thiếu FFmpeg: {}", exe.display());
                 anyhow::ensure!(video.is_file(), "Không thấy file phim");
                 let tam = crate::duong_dan::du_lieu().join("tam").join("xuat_phim");
@@ -316,9 +329,7 @@ impl Studio {
         *status.lock().unwrap() = "Đang xử lý video…".into();
         std::thread::spawn(move || {
             let result = (|| -> anyhow::Result<()> {
-                let exe = crate::duong_dan::cong_cu()
-                    .join("ffmpeg")
-                    .join("ffmpeg.exe");
+                let exe = tim_ffmpeg();
                 anyhow::ensure!(exe.is_file(), "Thiếu FFmpeg: {}", exe.display());
                 let mut cmd = Command::new(exe);
                 cmd.creation_flags(0x08000000)

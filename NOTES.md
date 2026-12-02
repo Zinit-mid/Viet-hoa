@@ -169,3 +169,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Whisper: VAD thoáng hơn + `no_speech_threshold` 0,8 / `log_prob_threshold` -1,5 để ít thiếu dòng.
 - Thuyết minh: khung đọc = nhịp thoại gốc ×1,25 + 0,4 s (trước: tới lúc dòng sau bắt đầu), nén tối đa 1,6×, lùi tối đa 1,2 s (trước 2,5 s).
 - Chưa thử trên Windows / với phim thật; chưa nghe đánh giá độ khớp.
+
+## v0.6.8
+- Sửa: Xuất phim / Xuất và ghép video báo "Thiếu FFmpeg" vì tìm `cong_cu\ffmpeg\ffmpeg.exe`; đúng là `cong_cu\ffmpeg\bin\ffmpeg.exe` (`video_studio::tim_ffmpeg`, thử cả hai).
