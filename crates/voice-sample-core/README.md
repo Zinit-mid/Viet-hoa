@@ -1,6 +1,6 @@
 # Voice Sample Core
 
-Thư viện Rust xử lý mẫu giọng mono cho việc clone giọng. Cần FFmpeg trên PATH hoặc một đường dẫn trong `Config::ffmpeg_path`. Bật feature `preview` mặc định để nghe thử qua Rodio/CPAL. Trên Linux, khi build feature này cần thư viện phát triển ALSA và `pkg-config`.
+Thư viện Rust xử lý mẫu giọng mono cho việc clone giọng. Cần FFmpeg trên PATH hoặc một đường dẫn trong `Config::ffmpeg_path`. Feature `preview` bật mặc định, dùng WinMM trên Windows và Rodio/CPAL trên các hệ điều hành còn lại. Trên Linux, khi build feature này cần thư viện phát triển ALSA và `pkg-config`.
 
 ## Dùng trong một ứng dụng Rust
 

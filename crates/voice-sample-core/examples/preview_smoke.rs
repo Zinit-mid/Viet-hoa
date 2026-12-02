@@ -1,4 +1,4 @@
-//! Test Rodio playback and controls against the default output device.
+//! Test playback and controls against the default output device.
 
 use std::{
     error::Error,

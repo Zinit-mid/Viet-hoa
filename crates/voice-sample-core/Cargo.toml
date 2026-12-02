@@ -7,7 +7,7 @@ description = "Extract and preview voice reference clips without a UI"
 
 [features]
 default = ["preview"]
-preview = ["dep:rodio"]
+preview = ["dep:rodio", "dep:windows-sys"]
 
 [[example]]
 name = "preview_smoke"
@@ -15,6 +15,16 @@ required-features = ["preview"]
 
 [dependencies]
 rayon = "1.11"
-rodio = { version = "0.21.1", default-features = false, features = ["playback"], optional = true }
 tempfile = "3.20"
 thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+rodio = { version = "0.21.1", default-features = false, features = ["playback"], optional = true }

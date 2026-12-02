@@ -1,6 +1,5 @@
 //! A background player for extracted mono PCM16 WAV files and mono f32 buffers.
 
-use rodio::{buffer::SamplesBuffer, OutputStream, OutputStreamBuilder, Sink};
 use std::{
     fs::File,
     io::{self, BufReader, Read, Seek, SeekFrom},
@@ -14,6 +13,11 @@ use std::{
     time::Duration,
 };
 use thiserror::Error;
+
+#[cfg_attr(windows, path = "preview/winmm.rs")]
+#[cfg_attr(not(windows), path = "preview/rodio_output.rs")]
+mod output;
+use output::Session;
 
 const MAX_PREVIEW_SECONDS: usize = 60;
 const TICK: Duration = Duration::from_millis(25);
@@ -209,58 +213,6 @@ fn valid_length(sample_rate: u32, len: usize) -> bool {
         && (1..=sample_rate as usize * MAX_PREVIEW_SECONDS).contains(&len)
 }
 
-struct Session {
-    sink: Sink,
-    stream: OutputStream,
-    device_errors: Receiver<String>,
-    offset_sec: f64,
-}
-
-impl Session {
-    fn open(clip: &Clip, offset: usize) -> Result<Self, PreviewError> {
-        let (tx, device_errors) = mpsc::sync_channel(1);
-        let stream = OutputStreamBuilder::from_default_device()
-            .and_then(|builder| {
-                builder
-                    .with_error_callback(move |error| {
-                        let _ = tx.try_send(error.to_string());
-                    })
-                    .open_stream()
-            })
-            .map_err(|error| PreviewError::AudioDevice(error.to_string()))?;
-        let sink = Self::source(&stream, clip, offset, false);
-        Ok(Self {
-            sink,
-            stream,
-            device_errors,
-            offset_sec: offset as f64 / f64::from(clip.sample_rate),
-        })
-    }
-
-    fn source(stream: &OutputStream, clip: &Clip, offset: usize, paused: bool) -> Sink {
-        let sink = Sink::connect_new(stream.mixer());
-        if paused {
-            sink.pause();
-        }
-        sink.append(SamplesBuffer::new(
-            1,
-            clip.sample_rate,
-            clip.samples[offset..].to_vec(),
-        ));
-        sink
-    }
-
-    fn seek(&mut self, clip: &Clip, offset: usize, paused: bool) {
-        self.sink.stop();
-        self.sink = Self::source(&self.stream, clip, offset, paused);
-        self.offset_sec = offset as f64 / f64::from(clip.sample_rate);
-    }
-
-    fn position(&self) -> f64 {
-        self.offset_sec + self.sink.get_pos().as_secs_f64()
-    }
-}
-
 #[derive(Default)]
 struct Worker {
     status: PlaybackSnapshot,
@@ -287,8 +239,8 @@ impl Worker {
                     .as_ref()
                     .filter(|_| self.status.state == PlaybackState::Playing)
                 {
-                    session.sink.pause();
-                    self.status.position_sec = session.position().min(self.status.duration_sec);
+                    session.pause()?;
+                    self.status.position_sec = session.position()?.min(self.status.duration_sec);
                     self.status.state = PlaybackState::Paused;
                 }
                 Ok(None)
@@ -296,7 +248,7 @@ impl Worker {
             Command::Resume => {
                 if self.status.state == PlaybackState::Paused {
                     if let Some(session) = &self.session {
-                        session.sink.play();
+                        session.resume()?;
                         self.status.state = PlaybackState::Playing;
                     }
                 }
@@ -354,14 +306,21 @@ impl Worker {
                 clip_id: self.status.clip_id,
             }));
         }
-        if let Some(session) = &mut self.session {
-            session.seek(
+        let positioned = match &mut self.session {
+            Some(session) => session.seek(
                 clip,
                 offset,
                 !play && self.status.state == PlaybackState::Paused,
-            );
-        } else if play {
-            self.session = Some(Session::open(clip, offset)?);
+            ),
+            None if play => Session::open(clip, offset).map(|session| {
+                self.session = Some(session);
+            }),
+            None => Ok(()),
+        };
+        if let Err(error) = positioned {
+            self.session = None;
+            self.status.state = PlaybackState::Stopped;
+            return Err(error);
         }
         self.status.position_sec = offset as f64 / f64::from(clip.sample_rate);
         if play {
@@ -371,28 +330,28 @@ impl Worker {
     }
 
     fn update(&mut self) -> Option<PlaybackEvent> {
-        let session = self.session.as_ref()?;
-        if let Ok(error) = session.device_errors.try_recv() {
-            self.session = None;
-            self.status.state = PlaybackState::Stopped;
-            return Some(PlaybackEvent::Error {
-                clip_id: self.status.clip_id,
-                error: PreviewError::AudioStream(error),
-            });
-        }
-        if self.status.state == PlaybackState::Playing {
-            if session.sink.empty() {
-                // Allow the output device to finish playing its buffered samples.
-                // The session is released on stop, a replacement clip, or player drop.
+        match self.session.as_mut()?.progress() {
+            Err(error) => {
+                self.session = None;
+                self.status.state = PlaybackState::Stopped;
+                Some(PlaybackEvent::Error {
+                    clip_id: self.status.clip_id,
+                    error,
+                })
+            }
+            Ok(None) if self.status.state == PlaybackState::Playing => {
                 self.status.position_sec = self.status.duration_sec;
                 self.status.state = PlaybackState::Stopped;
-                return Some(PlaybackEvent::Finished {
+                Some(PlaybackEvent::Finished {
                     clip_id: self.status.clip_id,
-                });
+                })
             }
-            self.status.position_sec = session.position().min(self.status.duration_sec);
+            Ok(Some(position)) if self.status.state == PlaybackState::Playing => {
+                self.status.position_sec = position.min(self.status.duration_sec);
+                None
+            }
+            _ => None,
         }
-        None
     }
 }
 
