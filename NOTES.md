@@ -201,3 +201,8 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 
 ## v0.6.14
 - Người dùng thử 0.6.13: nút Xóa phụ đề tiếng Anh báo lỗi. Nhật ký `cong_cu\vsr\nhat_ky.txt`: `main.py` của video-subtitle-remover từ chối file vì đuôi không nằm trong danh sách của nó (`is_video_or_image`), rồi tự lỗi `NameError: video_path`. Sửa: file có đuôi khác danh sách (.ts, .m2ts, không đuôi…) được FFmpeg đóng gói lại sang `cong_cu\vsr\tam_vao.mkv` (`-c copy`, không nén lại) trước khi đưa cho AI, xong thì xóa. ffprobe tìm cạnh ffmpeg của app.
+
+## v0.6.15
+- Người dùng: xóa phụ đề AI 20 phút mới được 1% (phim 22 phút), dấu hiệu chạy bằng CPU thay vì RTX 3060. Sửa (`xoa_phu_de.rs`):
+  - Trước khi xóa, `bao_dam_gpu` chạy Python kiểm tra `torch.cuda.is_available()`. Nếu chưa được thì cài lại torch 2.7.0 / torchvision 0.22.0 cu126 (`--force-reinstall --no-deps`). Vẫn không được thì dừng, báo lý do và bảo cập nhật driver NVIDIA, không chạy CPU.
+  - Trong lúc chạy hiện tên card, % và thời gian còn lại, đọc từ dòng tqdm (`con_lai`).
