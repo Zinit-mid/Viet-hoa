@@ -430,6 +430,16 @@ fn bao_dam_gpu(dung: &AtomicBool, bao: &dyn Fn(&str)) -> Result<String> {
     }
 }
 
+/// Chế độ của video-subtitle-remover: `sttn-auto` xử lý mọi khung; `sttn-det` dò chữ trước rồi chỉ
+/// xử lý khung có chữ (nhanh hơn khi chữ không hiện suốt phim, nhưng dò chữ chạy CPU và có thể sót).
+fn che_do(nhanh: bool) -> &'static str {
+    if nhanh {
+        "sttn-det"
+    } else {
+        "sttn-auto"
+    }
+}
+
 /// Tên file phim sạch chữ đặt cạnh phim gốc.
 pub fn ten_ra(phim: &Path) -> PathBuf {
     let ten = phim
@@ -444,6 +454,7 @@ pub fn ten_ra(phim: &Path) -> PathBuf {
 pub fn xoa(
     phim: &Path,
     tu: f32,
+    nhanh: bool,
     dung: &AtomicBool,
     bao: &dyn Fn(&str),
     tien: &dyn Fn(f32),
@@ -489,7 +500,7 @@ pub fn xoa(
         .arg(&ra)
         .arg("-c")
         .args([y0, y1, x0, x1].map(|v| v.to_string()))
-        .args(["--inpaint-mode", "sttn-auto"])
+        .args(["--inpaint-mode", che_do(nhanh)])
         .current_dir(ma_nguon())
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUTF8", "1")
@@ -540,6 +551,8 @@ mod tests {
         assert_eq!(vung(1920, 1080, 70.0), (756, 1080, 0, 1920));
         assert_eq!(doc_kich_thuoc("1920x1080\n"), Some((1920, 1080)));
         assert_eq!(doc_kich_thuoc(""), None);
+        assert_eq!(che_do(true), "sttn-det");
+        assert_eq!(che_do(false), "sttn-auto");
         assert!(duoi_nhan_duoc(Path::new("D:/a.MP4")));
         assert_eq!(
             con_lai("  1%|▏         | 400/39600 [20:00<32:40:00,  0.33frame/s]"),

@@ -1129,6 +1129,15 @@ Lần đầu app tải công cụ AI khoảng 4–5 GB. Phim 2 tiếng có thể
                     }
                     ui.label("xuống đáy hình");
                 });
+                if crate::kieu::cong_tac(
+                    ui,
+                    &mut self.che.nhanh,
+                    "Chế độ nhanh (thử nghiệm): AI dò chữ, chỉ xử lý khung có chữ – nhanh hơn nếu chữ không hiện suốt phim, nhưng có thể sót chữ",
+                )
+                .changed()
+                {
+                    self.che.luu();
+                }
                 let co_phim = self.video_hien_tai().0.is_some();
                 ui.horizontal_wrapped(|ui| {
                     if crate::kieu::nut_tien_do(
@@ -1160,7 +1169,12 @@ Lần đầu app tải công cụ AI khoảng 4–5 GB. Phim 2 tiếng có thể
             }
             bat_viec_giu_phim(&mut t, "Đang chuẩn bị xóa phụ đề tiếng Anh...");
         }
-        let (tt, dung, tu) = (self.tt.clone(), self.dung.clone(), self.che.tu);
+        let (tt, dung, tu, nhanh) = (
+            self.tt.clone(),
+            self.dung.clone(),
+            self.che.tu,
+            self.che.nhanh,
+        );
         dung.store(false, Ordering::SeqCst);
         std::thread::spawn(move || {
             let _thuc = duong_dan::GiuMayThuc::moi();
@@ -1170,6 +1184,7 @@ Lần đầu app tải công cụ AI khoảng 4–5 GB. Phim 2 tiếng có thể
                 crate::xoa_phu_de::xoa(
                     &phim,
                     tu,
+                    nhanh,
                     &dung,
                     &move |s| a.lock().unwrap().thong_bao = s.to_string(),
                     &move |x| b.lock().unwrap().tien = x,
