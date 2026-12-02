@@ -9,6 +9,10 @@ description = "Extract and preview voice reference clips without a UI"
 default = ["preview"]
 preview = ["dep:rodio"]
 
+[[example]]
+name = "preview_smoke"
+required-features = ["preview"]
+
 [dependencies]
 rayon = "1.11"
 rodio = { version = "0.21.1", default-features = false, features = ["playback"], optional = true }

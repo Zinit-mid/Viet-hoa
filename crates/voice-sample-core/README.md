@@ -60,6 +60,15 @@ fn cap_nhat(player: &PreviewPlayer) {
 
 Giữ `PreviewPlayer` trong trạng thái của ứng dụng. Dùng `pause()`, `resume()`, `stop()` và `seek(giay)`. `play(None)` phát từ đầu. `seek()` khi đang tạm dừng giữ trạng thái tạm dừng. Nạp tệp mới tự dừng đoạn trước. `load_pcm(rate, Arc<[f32]>)` nhận buffer mono trong khoảng -1 đến 1. Preview giới hạn 60 giây. Lỗi đọc tệp và lỗi thiết bị đến qua `PlaybackEvent::Error`, còn lỗi hàng đợi trả trực tiếp từ hàm gọi.
 
+Chạy phép kiểm tra qua thiết bị âm thanh mặc định trên máy có loa hoặc tai nghe:
+
+```powershell
+cargo run -p voice-sample-core --locked --example preview_smoke
+cargo run -p voice-sample-core --locked --example preview_smoke -- "mau.wav"
+```
+
+Lệnh đầu phát vài âm kiểm tra ngắn. Lệnh thứ hai dùng WAV PCM16 mono vừa xuất, dài từ 1,5 giây. Chương trình đợi thiết bị kéo dữ liệu, kiểm tra vị trí phát, tạm dừng, tua, tiếp tục, dừng, `Finished` và thay mẫu trong lúc phát.
+
 ## Điểm nối vào Việt Hóa
 
 `viet_hoa::clone_giong::mau_tu_dong` chọn FFmpeg trong `cong_cu/ffmpeg/bin` trước rồi dùng PATH. Mẫu tự động dùng 48 kHz để tương thích với `clone_giong::nghe_thu` và `clone_giong::luu`. Gọi `chuan_bi` hoặc `chuan_bi_hang_loat` để tạo WAV, `nap_nghe_thu` để nghe mẫu gốc đã xử lý và `doc_mau` để đọc buffer cho VieNeu. Luồng cắt theo mốc người dùng nằm trong `clone_giong::chuan_bi_doan`.
