@@ -206,3 +206,8 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Người dùng: xóa phụ đề AI 20 phút mới được 1% (phim 22 phút), dấu hiệu chạy bằng CPU thay vì RTX 3060. Sửa (`xoa_phu_de.rs`):
   - Trước khi xóa, `bao_dam_gpu` chạy Python kiểm tra `torch.cuda.is_available()`. Nếu chưa được thì cài lại torch 2.7.0 / torchvision 0.22.0 cu126 (`--force-reinstall --no-deps`). Vẫn không được thì dừng, báo lý do và bảo cập nhật driver NVIDIA, không chạy CPU.
   - Trong lúc chạy hiện tên card, % và thời gian còn lại, đọc từ dòng tqdm (`con_lai`).
+
+## v0.6.16
+- Người dùng hỏi cách nhanh hơn xóa chữ AI: phim có phụ đề Anh RỜI trong file thì tách ra dịch, bỏ đường Anh. `phu_de_phim.rs`: `tach_phu_de_anh` chạy ffprobe lấy các đường phụ đề, chọn đường tiếng Anh dạng chữ (subrip/ass/ssa/mov_text/webvtt; dạng ảnh PGS/VobSub không dùng), ffmpeg `-map 0:N -c:s srt` ra `phu_de_anh_trong_phim.srt`, `doc_srt` đọc (bỏ thẻ `<i>`/`{\an8}`, gộp dòng). Từ 20 dòng trở lên thì `tai_va_nghe` dùng luôn, bỏ bước Whisper; không có thì nghe bằng AI như cũ.
+- Đường phụ đề Anh trong file không hiện ở trình phát (phụ đề Việt được chọn chính) và không đi vào phim xuất / thuyết minh (chỉ lấy `0:v:0` và âm thanh).
+- Phim in chữ thẳng vào hình (hard sub) vẫn phải dùng AI xóa chữ.
