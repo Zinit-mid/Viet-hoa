@@ -304,11 +304,21 @@ pub fn cai(dung: &AtomicBool, bao: &dyn Fn(&str)) -> Result<()> {
 }
 
 /// (rộng, cao) của hình phim.
+/// Đuôi file video mà video-subtitle-remover chấp nhận (`backend/tools/common_tools.py`).
+const DUOI_VSR: [&str; 27] = [
+    "mp4", "m4v", "f4v", "mov", "3gp", "3gp2", "3g2", "3gpp", "3gpp2", "ogv", "ogg", "wmv", "asf",
+    "webm", "flv", "avi", "gifv", "mkv", "rm", "rmvb", "vob", "mpg", "mpeg", "mp2", "mpe", "m2v",
+    "mxf",
+];
+
+fn duoi_nhan_duoc(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DUOI_VSR.iter().any(|d| d.eq_ignore_ascii_case(e)))
+}
+
 pub fn kich_thuoc(phim: &Path) -> Result<(u32, u32)> {
-    let ff = duong_dan::cong_cu()
-        .join("ffmpeg")
-        .join("bin")
-        .join("ffprobe.exe");
+    let ff = crate::video_studio::tim_ffmpeg().with_file_name("ffprobe.exe");
     let mut c = Command::new(ff);
     an(&mut c)
         .args([
@@ -378,12 +388,35 @@ pub fn xoa(
     let (y0, y1, x0, x1) = vung(w, h, tu);
     let ra = ten_ra(phim);
     let _ = std::fs::remove_file(&ra);
+    // công cụ chỉ nhận một số đuôi file (.ts, .m2ts… bị từ chối) → đóng gói lại sang .mkv (không nén lại)
+    let tam = thu_muc().join("tam_vao.mkv");
+    let _ = std::fs::remove_file(&tam);
+    let vao = if duoi_nhan_duoc(phim) {
+        phim.to_path_buf()
+    } else {
+        bao("Đang đóng gói lại phim để công cụ AI đọc được...");
+        let mut c = Command::new(crate::video_studio::tim_ffmpeg());
+        let ok = an(&mut c)
+            .args(["-nostdin", "-y", "-v", "error", "-i"])
+            .arg(phim)
+            .args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy"])
+            .arg(&tam)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?
+            .success();
+        if !ok || !tam.is_file() {
+            bail!("không đóng gói lại được phim (FFmpeg lỗi)");
+        }
+        tam.clone()
+    };
     bao("AI đang tìm và xóa chữ tiếng Anh trong từng khung hình (phim 2 tiếng có thể mất 1–3 giờ)...");
     let mut c = Command::new(python());
     c.arg("-u")
         .arg(ma_nguon().join("backend").join("main.py"))
         .arg("-i")
-        .arg(phim)
+        .arg(&vao)
         .arg("-o")
         .arg(&ra)
         .arg("-c")
@@ -409,6 +442,7 @@ pub fn xoa(
             tien(p / 100.0);
         }
     })?;
+    let _ = std::fs::remove_file(&tam);
     if !ok || !ra.is_file() {
         bail!(
             "công cụ xóa phụ đề bị lỗi – xem {}\n{cuoi}",
@@ -433,6 +467,9 @@ mod tests {
         assert_eq!(vung(1920, 1080, 70.0), (756, 1080, 0, 1920));
         assert_eq!(doc_kich_thuoc("1920x1080\n"), Some((1920, 1080)));
         assert_eq!(doc_kich_thuoc(""), None);
+        assert!(duoi_nhan_duoc(Path::new("D:/a.MP4")));
+        assert!(!duoi_nhan_duoc(Path::new("D:/a.ts")));
+        assert!(!duoi_nhan_duoc(Path::new("D:/phim không đuôi")));
         assert_eq!(
             ten_ra(Path::new("D:/phim/a b.mkv")),
             PathBuf::from("D:/phim/a b_khongsub.mp4")

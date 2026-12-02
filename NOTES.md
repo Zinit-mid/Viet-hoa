@@ -198,3 +198,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Thanh điều khiển cửa sổ phim kiểu Media Player Windows 11: thanh tua mảnh + giờ hai đầu; giữa: ngẫu nhiên, trước, lùi 10 s, nút Phát tròn viền cam, tới 30 s, sau, lặp; phải: phụ đề, âm lượng, toàn màn hình, cửa sổ nhỏ trên cùng, "…" (menu: tốc độ, đổi tiếng, lệch tiếng/phụ đề, chụp ảnh, A-B, khung hình, tỉ lệ, xoay, luôn trên cùng). Biểu tượng font Segoe Fluent Icons / MDL2 (`kieu::bieu_tuong`). Nút tự thu nhỏ khi cửa sổ hẹp.
 - Trang Trình phát video = thư viện kiểu Media Player (`thu_vien_phim.rs`): Trang chủ (gần đây, ảnh thu nhỏ bằng ffmpeg rgba 320x180), Thư viện video / nhạc (quét Videos, Music + thư mục thêm), Hàng chờ phát, Danh sách phát, tìm kiếm, Mở file; lưu `du_lieu\thu_vien_phim.json`. Thanh phát nhỏ ở đáy app khi ở trang này hoặc đang phát.
 
+
+## v0.6.14
+- Người dùng thử 0.6.13: nút Xóa phụ đề tiếng Anh báo lỗi. Nhật ký `cong_cu\vsr\nhat_ky.txt`: `main.py` của video-subtitle-remover từ chối file vì đuôi không nằm trong danh sách của nó (`is_video_or_image`), rồi tự lỗi `NameError: video_path`. Sửa: file có đuôi khác danh sách (.ts, .m2ts, không đuôi…) được FFmpeg đóng gói lại sang `cong_cu\vsr\tam_vao.mkv` (`-c copy`, không nén lại) trước khi đưa cho AI, xong thì xóa. ffprobe tìm cạnh ffmpeg của app.
