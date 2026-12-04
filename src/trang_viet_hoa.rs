@@ -57,6 +57,9 @@ pub struct TrangVietHoa {
     /// thống kê đã tính: (số câu bộ nhớ, (dòng, tổng, đã, còn, ký tự), (phụ đề, đã dịch, đã lồng), USD, đã cài)
     tr_tk: Option<(usize, TkTr)>,
     hoi_go: bool,
+    /// Crimson Desert: chọn gói nào khi "Xuất gói ra thư mục..."
+    xuat_chu: bool,
+    xuat_long: bool,
     /// cờ dừng hiện tại (cho thanh tiến trình toàn cục)
     dung_g: Arc<Mutex<Arc<AtomicBool>>>,
 }
@@ -130,9 +133,65 @@ impl Default for TrangVietHoa {
             tr: None,
             tr_tk: None,
             hoi_go: false,
+            xuat_chu: true,
+            xuat_long: true,
             dung_g: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
         }
     }
+}
+
+/// Gói lồng tiếng Crimson Desert mà nút Lồng A / B ghi ra Desktop.
+const GOI_LONG_TIENG: [&str; 2] = ["LongTieng_NhanVat.zip", "LongTieng_DanThuong.zip"];
+
+/// Xuất gói Việt hóa chữ (ghi mới) và / hoặc chép gói lồng tiếng đã có vào thư mục `dich`.
+fn xuat_ra_thu_muc(
+    cd: &CrimsonDesert,
+    dich: &std::path::Path,
+    chu: bool,
+    long: bool,
+    bc: &BaoTt,
+) -> Result<String, String> {
+    let mut da: Vec<String> = Vec::new();
+    let mut thieu: Vec<String> = Vec::new();
+    if chu {
+        bc.bao("Đang ghi gói Việt hóa chữ");
+        let p = dich.join(vcd::TEN_GOI);
+        let n = cd.xuat_goi(&p).map_err(|e| e.to_string())?;
+        if n > 0 {
+            da.push(format!("{} ({n} câu)", vcd::TEN_GOI));
+        } else {
+            let _ = std::fs::remove_file(&p);
+            thieu.push("Việt hóa chữ (chưa dịch câu nào)".into());
+        }
+    }
+    if long {
+        let desk = duong_dan::desktop();
+        let cung_cho = std::fs::canonicalize(&desk).ok() == std::fs::canonicalize(dich).ok();
+        for t in GOI_LONG_TIENG {
+            let nguon = desk.join(t);
+            if !nguon.is_file() {
+                thieu.push(format!("{t} (chưa lồng xong)"));
+                continue;
+            }
+            if !cung_cho {
+                bc.bao(&format!("Đang chép {t}"));
+                let ra = dich.join(t);
+                let tam = ra.with_extension("zip.tam");
+                std::fs::copy(&nguon, &tam).map_err(|e| format!("chép {t}: {e}"))?;
+                std::fs::rename(&tam, &ra).map_err(|e| format!("ghi {t}: {e}"))?;
+            }
+            da.push(t.to_string());
+        }
+    }
+    if da.is_empty() {
+        return Err(format!("chưa có gói nào để xuất: {}", thieu.join(", ")));
+    }
+    duong_dan::mo_explorer(dich);
+    let mut kq = format!("Đã xuất vào {}: {}", dich.display(), da.join(", "));
+    if !thieu.is_empty() {
+        kq += &format!(". Chưa có: {}", thieu.join(", "));
+    }
+    Ok(kq)
 }
 
 fn the(ui: &mut egui::Ui, tieu_de: &str, noi: impl FnOnce(&mut egui::Ui)) {
@@ -623,6 +682,22 @@ impl TrangVietHoa {
                 lam = Some("goi");
             }
             ui.label(RichText::new("Game 2.04+ không cho sửa file trực tiếp: trong DMM tắt gói cũ > Import file VietHoa_CrimsonDesert.zip > bật > Mount Mods. Vào game để ngôn ngữ English.").small().weak());
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.xuat_chu, "Gói Việt hóa chữ");
+                ui.checkbox(&mut self.xuat_long, "Gói lồng tiếng (A + B)");
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    "Xuất gói ra thư mục...",
+                    "Đang xuất",
+                    crate::kieu::XANH_BIEN,
+                    !ban && (self.xuat_chu || self.xuat_long),
+                ) {
+                    lam = Some("xuat_thu_muc");
+                }
+            });
+            ui.label(RichText::new("Tự chọn thư mục (USB, ổ khác...) để cất hoặc chia sẻ. Gói chữ được ghi mới từ bản dịch hiện có; gói lồng tiếng chép từ file LongTieng_*.zip đã lồng xong.").small().weak());
         });
         the(ui, "MOD TĂNG Ô CHỨA ĐỒ", |ui| {
             if crate::kieu::nut_tien_do(
@@ -751,7 +826,7 @@ impl TrangVietHoa {
                         let mut so = 0usize;
                         let mut ghi: Vec<String> = Vec::new();
                         let mut cho: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
-                        for t in ["LongTieng_NhanVat.zip", "LongTieng_DanThuong.zip"] {
+                        for t in GOI_LONG_TIENG {
                             let nguon = duong_dan::desktop().join(t);
                             if nguon.is_file() {
                                 cho.push((nguon, ra.join(t)));
@@ -793,6 +868,18 @@ impl TrangVietHoa {
                         }
                         duong_dan::mo_explorer(&ra);
                         Ok(format!("Đã sao lưu {so} file vào {} (gói zip: {})", ra.display(), if ghi.is_empty() { "chưa có".into() } else { ghi.join(", ") }))
+                    });
+                }
+            }
+            Some("xuat_thu_muc") => {
+                let (chu, long) = (self.xuat_chu, self.xuat_long);
+                if let Some(dich) = rfd::FileDialog::new()
+                    .set_title("Chọn thư mục để xuất gói")
+                    .set_directory(duong_dan::desktop())
+                    .pick_folder()
+                {
+                    self.chay_cd("Đang xuất gói ra thư mục", move |cd, bc| {
+                        xuat_ra_thu_muc(cd, &dich, chu, long, bc)
                     });
                 }
             }

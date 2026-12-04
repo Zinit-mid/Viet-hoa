@@ -220,3 +220,6 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Công tắc "Nghe giọng thật để sửa nam / nữ" cạnh nút "2. AI chia người nói" (mặc định bật). Lần đầu tự `pip install speechbrain scikit-learn joblib huggingface_hub` và tải ~100 MB mô hình; lỗi gì thì chỉ dùng F0 và nói rõ.
 - File .pkl của mô hình được nạp bằng bộ nạp giới hạn lớp (chỉ StandardScaler / LogisticRegression / mảng số), gặp thứ lạ thì từ chối; đòi `clf.classes_ == [0, 1]` mới tin cột "nữ".
 - CHƯA thử trên giọng thật: định dạng .pkl, thứ tự lớp và ngưỡng đều lấy từ mô tả của tác giả (sandbox không vào được huggingface.co). Phần quyết định (`sua_nhan`) có test.
+
+## v0.6.19
+- Người dùng muốn tự chọn thư mục xuất gói. Crimson Desert, khối "GÓI CHO DMM": thêm 2 ô chọn "Gói Việt hóa chữ" / "Gói lồng tiếng (A + B)" và nút "Xuất gói ra thư mục..." (hộp thoại chọn thư mục, mặc định mở ở Desktop). Gói chữ được ghi mới bằng `xuat_goi` thẳng vào thư mục đã chọn (0 câu thì không để lại zip rỗng); gói lồng tiếng chép `LongTieng_NhanVat.zip` / `LongTieng_DanThuong.zip` từ Desktop (chép ra `.zip.tam` rồi đổi tên). Thiếu gói nào thì báo "Chưa có: …", không có gói nào thì báo lỗi. Nút cũ "Xuất gói Việt hóa ra Desktop" và nơi lồng tiếng ghi gói (Desktop) giữ nguyên. Chưa thử bấm trên Windows.
