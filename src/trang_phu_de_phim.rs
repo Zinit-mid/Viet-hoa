@@ -269,7 +269,17 @@ impl TrangPhuDePhim {
     }
     pub fn ve_studio(&mut self, ui: &mut egui::Ui) {
         let (video, sub) = self.video_hien_tai();
-        self.studio.ve(ui, video.as_deref(), sub.as_deref());
+        let dang_phat = self
+            .preview
+            .dang_phat()
+            .map(|m| m.phim.clone())
+            .zip(self.preview.trang_thai().map(|t| t.pos));
+        self.studio.ve(
+            ui,
+            video.as_deref(),
+            sub.as_deref(),
+            dang_phat.as_ref().map(|(p, t)| (p.as_path(), *t)),
+        );
     }
     pub fn dang_ky_tt(&self) {
         let t = self.tt.clone();
