@@ -111,4 +111,5 @@ jobs:
             dist/VietHoa_*.zip
             mpv-runtime.zip
             mpv-runtime.zip.sha256
+            assets/bo_chu_viet/bo-chu-viet.zip
           generate_release_notes: true
