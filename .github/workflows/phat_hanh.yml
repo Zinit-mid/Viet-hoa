@@ -93,6 +93,7 @@ jobs:
           New-Item -ItemType Directory -Force $thu, "$thu/scripts" | Out-Null
           Copy-Item target/release/VietHoa.exe $thu
           Copy-Item scripts/* "$thu/scripts"
+          Copy-Item GIAY_PHEP_BEN_THU_BA.md $thu
           Remove-Item "$thu/scripts/dong_goi.ps1" -ErrorAction SilentlyContinue
           "Giải nén, mở VietHoa.exe > Cài đặt > Tải công cụ còn thiếu. Xem NOTES.md." | Set-Content -Encoding UTF8 "$thu/HUONG_DAN.txt"
           Compress-Archive -Path "$thu/*" -DestinationPath "dist/VietHoa_$ver.zip"

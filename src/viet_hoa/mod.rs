@@ -15,4 +15,5 @@ pub mod tiger;
 pub mod tim_game;
 pub mod tomb_raider;
 pub mod viec_dich;
+pub mod wem_giai_ma;
 pub mod wwise;

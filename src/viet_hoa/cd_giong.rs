@@ -17,7 +17,7 @@ use regex::Regex;
 
 use super::cd_dinh_dang::{self as cd, TepPamt};
 use super::crimson_desert::CrimsonDesert;
-use super::{giong_vieneu as gv, phien_am, wwise};
+use super::{giong_vieneu as gv, phien_am, wem_giai_ma, wwise};
 use crate::duong_dan;
 
 pub struct CauGiong {
@@ -132,8 +132,14 @@ pub fn vgmstream() -> Result<PathBuf> {
     }
 }
 
-/// Giải mã .wem → WAV bằng vgmstream.
+/// Giải mã .wem → WAV: vgmstream trước (cách cũ); thiếu vgmstream hoặc vgmstream lỗi thì giải mã
+/// ngay trong app (`wem_giai_ma`, theo wemkit).
 fn giai_ma_wem(vgm: &Path, wem: &Path, ra: &Path) -> bool {
+    let _ = std::fs::remove_file(ra);
+    (vgm.is_file() && giai_ma_vgmstream(vgm, wem, ra)) || wem_giai_ma::sang_wav(wem, ra)
+}
+
+fn giai_ma_vgmstream(vgm: &Path, wem: &Path, ra: &Path) -> bool {
     let _ = std::fs::remove_file(ra);
     let mut l = Command::new(vgm);
     l.arg("-o")
@@ -219,6 +225,33 @@ const KHONG_XOAY: [&str; 7] = [
     "giong_nu_chinh",
     "nam_am",
 ];
+
+/// Giới tính ghi sẵn trong tên giọng dân thường: nhm/ndm/ngm/ntm = nam, nhw/ndw/ngw/ntw = nữ
+/// (người / người lùn / khổng lồ / troll; theo bảng VOICE_GENDER của crimsonforge, MIT).
+/// → Some(true) = nữ, Some(false) = nam, None = không rõ (unique_*…).
+pub fn gioi_theo_ten(g: &str) -> Option<bool> {
+    let ma = g.split('_').next()?;
+    if ma.len() != 3 || !ma.starts_with('n') || !"hdgt".contains(&ma[1..2]) {
+        return None;
+    }
+    match &ma[2..] {
+        "w" => Some(true),
+        "m" => Some(false),
+        _ => None,
+    }
+}
+
+/// (nữ, nam) của giọng gốc: cao độ rõ ràng thì theo cao độ; không đo được hoặc lưng chừng
+/// (160–175 Hz) thì theo mã trong tên giọng.
+fn gioi_giong_goc(g: &str, f0: Option<f64>) -> (bool, bool) {
+    if la_nu(f0) || la_nam(f0) {
+        return (la_nu(f0), la_nam(f0));
+    }
+    match gioi_theo_ten(g) {
+        Some(nu) => (nu, !nu),
+        None => (false, false),
+    }
+}
 
 fn la_nu(f: Option<f64>) -> bool {
     f.is_some_and(|f| f >= 175.0)
@@ -520,10 +553,11 @@ impl CrimsonDesert {
             let f0 = dem.get(g).copied().flatten();
             let cu = gan[g].as_str().unwrap_or("").to_string();
             let f_cu = cd_giong.get(&cu).copied().flatten();
-            let moi = if la_nu(f0) && !la_nu(f_cu) && !nu.is_empty() {
+            let (g_nu, g_nam) = gioi_giong_goc(g, f0);
+            let moi = if g_nu && !la_nu(f_cu) && !nu.is_empty() {
                 d_nu += 1;
                 Some(nu[(d_nu - 1) % nu.len()].clone())
-            } else if la_nam(f0) && !la_nam(f_cu) && !nam.is_empty() {
+            } else if g_nam && !la_nam(f_cu) && !nam.is_empty() {
                 d_nam += 1;
                 Some(nam[(d_nam - 1) % nam.len()].clone())
             } else {
@@ -549,11 +583,12 @@ impl CrimsonDesert {
                 .append(true)
                 .open(thu_muc_lv.join(format!("doi_gioi_tinh_{phan}.txt")))?;
             for (g, cu, m) in &doi {
-                let _ = writeln!(
-                    f,
-                    "{g}: {cu} -> {m} (giọng gốc {:.0} Hz)",
-                    dem.get(g).copied().flatten().unwrap_or(0.0)
-                );
+                let _ = match dem.get(g).copied().flatten() {
+                    Some(hz) if la_nu(Some(hz)) || la_nam(Some(hz)) => {
+                        writeln!(f, "{g}: {cu} -> {m} (giọng gốc {hz:.0} Hz)")
+                    }
+                    _ => writeln!(f, "{g}: {cu} -> {m} (theo mã giới tính trong tên giọng)"),
+                };
             }
         }
         Ok(doi)
@@ -614,7 +649,8 @@ impl CrimsonDesert {
                 );
             }
         }
-        let vgm = vgmstream()?;
+        // thiếu vgmstream vẫn chạy được: giai_ma_wem tự giải mã trong app
+        let vgm = vgmstream().unwrap_or_default();
         let tam = thu_muc_lv.join("tam");
         // không đo được thì giữ phân bổ cũ
         let _ = self.sua_gioi_tinh(phan, &nhom, thu_muc_lv, &vgm, dung, bao);
@@ -723,6 +759,20 @@ impl CrimsonDesert {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn gioi_tinh_theo_ten() {
+        assert_eq!(gioi_theo_ten("nhw_adult_citizen_1"), Some(true));
+        assert_eq!(gioi_theo_ten("ndm_old_miner_2"), Some(false));
+        assert_eq!(gioi_theo_ten("unique_kliff"), None);
+        assert_eq!(gioi_theo_ten("nxw_adult_1"), None);
+        assert_eq!(gioi_theo_ten("nhx_adult_1"), None);
+        // cao độ rõ ràng thắng tên; lưng chừng / không đo được thì theo tên
+        assert_eq!(gioi_giong_goc("nhm_adult_1", Some(220.0)), (true, false));
+        assert_eq!(gioi_giong_goc("nhw_adult_1", Some(168.0)), (true, false));
+        assert_eq!(gioi_giong_goc("nhm_adult_1", None), (false, true));
+        assert_eq!(gioi_giong_goc("unique_x", None), (false, false));
+    }
 
     #[test]
     fn nhom_giong_dung() {

@@ -45,6 +45,9 @@ pub struct Tuy {
     pub giong_nguoi: std::collections::HashMap<String, String>,
     /// dời cả giọng thuyết minh (giây): âm = đọc sớm hơn, dương = muộn hơn
     pub lech: f64,
+    /// tách giọng gốc khỏi nhạc nền (mô hình UVR MDX) rồi chỉ hạ giọng gốc khi thuyết minh nói;
+    /// lỗi thì tự quay về cách trộn cũ
+    pub tach_giong: bool,
 }
 
 /// Bảng "cách đọc tên riêng" của người dùng: mỗi dòng `Tên => cách viết để đọc` (vd `Jess => Giét`).
@@ -280,6 +283,8 @@ pub struct KetQua {
     /// dòng bị rút ngắn vì đọc quá dài so với khoảng trống đến câu sau
     pub so_cat: usize,
     pub bao_cao: PathBuf,
+    /// ghi chú thêm (vd tách giọng lỗi nên dùng cách trộn cũ)
+    pub ghi_chu: String,
 }
 
 /// nén nhịp tối đa khi câu Việt dài hơn khung thoại gốc
@@ -528,7 +533,6 @@ pub fn thuyet_minh(
     );
     drop(w);
     // 5. trộn: hạ tiếng gốc khi thuyết minh nói (sidechain), giữ hình
-    bao("Đang trộn giọng thuyết minh vào phim (ffmpeg)...");
     let ten = phim
         .file_stem()
         .unwrap_or_default()
@@ -547,39 +551,31 @@ pub fn thuyet_minh(
         if co_hinh { "mp4" } else { "m4a" }
     ));
     let giong_m4a = thu_ra.join(format!("{ten}_thuyetminh_giong.m4a"));
-    let loc = "[1:a]asplit=2[sc][n];[0:a][sc]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=450[bg];[bg][n]amix=inputs=2:duration=first:normalize=0[m]";
-    let mut c = Command::new(ffbin("ffmpeg.exe"));
-    an(&mut c)
-        .args(["-y", "-v", "error", "-i"])
-        .arg(phim)
-        .arg("-i")
-        .arg(&giong_wav)
-        .args(["-filter_complex", loc]);
-    if co_hinh {
-        c.args(["-map", "0:v", "-c:v", "copy"]);
-    }
-    c.args(["-map", "[m]", "-c:a", "aac", "-b:a", "192k"])
-        .arg(&phim_moi)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let mut con = c.spawn()?;
-    loop {
-        if dung.load(Ordering::Relaxed) {
-            let _ = con.kill();
-            let _ = con.wait();
-            return Ok(None);
-        }
-        if let Some(st) = con.try_wait()? {
-            if !st.success() {
-                let mut e = String::new();
-                if let Some(mut s) = con.stderr.take() {
-                    let _ = std::io::Read::read_to_string(&mut s, &mut e);
-                }
-                bail!("ffmpeg trộn lỗi: {}", e.lines().last().unwrap_or(""));
+    let mut ghi_chu = String::new();
+    let tach = if t.tach_giong {
+        match tach_giong(phim, tm, dung, bao) {
+            Ok(Some(x)) => Some(x),
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                ghi_chu = format!(
+                    "Tách giọng gốc không được ({e}) nên đã dùng cách trộn cũ (hạ cả tiếng gốc)."
+                );
+                duong_dan::nhat_ky(&format!("tách giọng: {e}"));
+                None
             }
-            break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(300));
+    } else {
+        None
+    };
+    bao("Đang trộn giọng thuyết minh vào phim (ffmpeg)...");
+    let mut ket = tron(phim, &giong_wav, tach.as_ref(), co_hinh, &phim_moi, dung);
+    if let (Some(_), Err(e)) = (&tach, &ket) {
+        ghi_chu = format!("Trộn kiểu tách giọng lỗi ({e}) nên đã dùng cách trộn cũ.");
+        duong_dan::nhat_ky(&format!("trộn tách giọng: {e}"));
+        ket = tron(phim, &giong_wav, None, co_hinh, &phim_moi, dung);
+    }
+    if !ket? {
+        return Ok(None);
     }
     // file giọng riêng (nhỏ) để dùng với trình phát khác / làm tư liệu
     let mut c2 = Command::new(ffbin("ffmpeg.exe"));
@@ -600,7 +596,271 @@ pub fn thuyet_minh(
         bo_qua,
         so_cat,
         bao_cao,
+        ghi_chu,
     }))
+}
+
+/// Trộn giọng thuyết minh vào phim bằng ffmpeg. `tach` = (giọng gốc, nhạc nền) nếu đã tách.
+/// → false nếu bị dừng.
+fn tron(
+    phim: &Path,
+    giong_wav: &Path,
+    tach: Option<&(PathBuf, PathBuf)>,
+    co_hinh: bool,
+    phim_moi: &Path,
+    dung: &AtomicBool,
+) -> Result<bool> {
+    let mut c = Command::new(ffbin("ffmpeg.exe"));
+    an(&mut c)
+        .args(["-y", "-v", "error", "-i"])
+        .arg(phim)
+        .arg("-i")
+        .arg(giong_wav);
+    if let Some((g, n)) = tach {
+        c.arg("-i").arg(g).arg("-i").arg(n);
+    }
+    // có tách: chỉ giọng gốc bị hạ mạnh khi thuyết minh nói; nhạc nền / tiếng động giữ nguyên
+    c.args([
+        "-filter_complex",
+        if tach.is_some() { LOC_TACH } else { LOC_CU },
+    ]);
+    if co_hinh {
+        c.args(["-map", "0:v", "-c:v", "copy"]);
+    }
+    c.args(["-map", "[m]", "-c:a", "aac", "-b:a", "192k"])
+        .arg(phim_moi)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut con = c.spawn()?;
+    loop {
+        if dung.load(Ordering::Relaxed) {
+            let _ = con.kill();
+            let _ = con.wait();
+            return Ok(false);
+        }
+        if let Some(st) = con.try_wait()? {
+            if !st.success() {
+                let mut e = String::new();
+                if let Some(mut s) = con.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut s, &mut e);
+                }
+                bail!("ffmpeg trộn lỗi: {}", e.lines().last().unwrap_or(""));
+            }
+            return Ok(true);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
+/// Cách trộn cũ: hạ cả tiếng gốc khi thuyết minh nói.
+const LOC_CU: &str = "[1:a]asplit=2[sc][n];[0:a][sc]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=450[bg];[bg][n]amix=inputs=2:duration=first:normalize=0[m]";
+/// Có tách giọng (đầu vào 2 = giọng gốc, 3 = nhạc nền): chỉ hạ giọng gốc, giữ nhạc nền.
+const LOC_TACH: &str = "[1:a]asplit=2[sc][n];[2:a][sc]sidechaincompress=threshold=0.01:ratio=20:attack=10:release=350[v];[3:a][v][n]amix=inputs=3:duration=first:normalize=0[m]";
+
+/// Tách tiếng phim thành (giọng gốc, nhạc nền) bằng `scripts\tach_giong.py` (mô hình UVR-MDX-NET-Voc_FT,
+/// cách chạy theo python-audio-separator, MIT). Kết quả lưu trong `tm\tach_giong`, làm lại chỉ khi đổi phim.
+/// → None nếu bị dừng.
+fn tach_giong(
+    phim: &Path,
+    tm: &Path,
+    dung: &AtomicBool,
+    bao: &dyn Fn(&str),
+) -> Result<Option<(PathBuf, PathBuf)>> {
+    let py = duong_dan::python()
+        .ok_or_else(|| anyhow!("chưa có Python riêng (Cài đặt > Tải công cụ)"))?;
+    let kb = duong_dan::goc().join("scripts").join("tach_giong.py");
+    if !kb.is_file() {
+        bail!("thiếu {}", kb.display());
+    }
+    let thu = tm.join("tach_giong");
+    std::fs::create_dir_all(&thu)?;
+    let (g, n) = (thu.join("giong_goc.wav"), thu.join("nhac_nen.wav"));
+    let md = std::fs::metadata(phim)?;
+    let dau = format!(
+        "{}|{}|{:?}",
+        phim.display(),
+        md.len(),
+        md.modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    );
+    let danh_dau = thu.join("nguon.txt");
+    if g.is_file() && n.is_file() && std::fs::read_to_string(&danh_dau).is_ok_and(|s| s == dau) {
+        return Ok(Some((g, n)));
+    }
+    let _ = std::fs::remove_file(&danh_dau);
+    bao("Tách giọng gốc: đang lấy tiếng phim...");
+    let vao = thu.join("vao.wav");
+    let o = an(Command::new(ffbin("ffmpeg.exe"))
+        .args(["-y", "-v", "error", "-i"])
+        .arg(phim)
+        .args([
+            "-vn",
+            "-map",
+            "0:a:0",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&vao))
+    .stdin(Stdio::null())
+    .output()?;
+    if !o.status.success() || !vao.is_file() {
+        bail!("không lấy được tiếng phim");
+    }
+    let viec = thu.join("viec.json");
+    std::fs::write(
+        &viec,
+        serde_json::to_vec(&json!({
+            "vao": vao.to_string_lossy(),
+            "giong": g.to_string_lossy(),
+            "nen": n.to_string_lossy(),
+            "mo_hinh": duong_dan::cong_cu().join("mo_hinh_tach_giong").to_string_lossy(),
+        }))?,
+    )?;
+    let kq = (|| -> Result<Option<()>> {
+        let mut da_cai = false;
+        loop {
+            let ma = chay_tach(&py, &kb, &viec, &thu, dung, bao)?;
+            match ma {
+                None => return Ok(None),
+                Some(0) => return Ok(Some(())),
+                Some(5) if !da_cai => {
+                    da_cai = true;
+                    bao("Lần đầu: đang cài onnxruntime để tách giọng (giữ nguyên các thư viện đang có)...");
+                    cai_onnxruntime(&py, &thu)?;
+                }
+                Some(m) => {
+                    let nk = std::fs::read_to_string(thu.join("nhat_ky.txt")).unwrap_or_default();
+                    let cuoi: Vec<&str> = nk.lines().rev().take(2).collect();
+                    bail!("tách giọng lỗi (mã {m}): {}", cuoi.join(" | "));
+                }
+            }
+        }
+    })();
+    let _ = std::fs::remove_file(&vao);
+    match kq? {
+        None => Ok(None),
+        Some(()) => {
+            std::fs::write(&danh_dau, dau)?;
+            Ok(Some((g, n)))
+        }
+    }
+}
+
+/// Chạy script tách, báo tiến độ, dừng được. → mã thoát (None = bị dừng).
+fn chay_tach(
+    py: &Path,
+    kb: &Path,
+    viec: &Path,
+    thu: &Path,
+    dung: &AtomicBool,
+    bao: &dyn Fn(&str),
+) -> Result<Option<i32>> {
+    use std::io::BufRead;
+    let nk = std::fs::File::create(thu.join("nhat_ky.txt"))?;
+    let mut c = Command::new(py);
+    an(c.arg("-I")
+        .arg(kb)
+        .arg(viec)
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1")
+        .env_remove("PYTHONPATH")
+        .env_remove("PYTHONHOME")
+        .current_dir(thu))
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::from(nk));
+    let mut con = c.spawn()?;
+    let cuoi = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let doc = {
+        let cuoi = cuoi.clone();
+        let ra = con.stdout.take();
+        std::thread::spawn(move || {
+            let Some(ra) = ra else { return };
+            for d in std::io::BufReader::new(ra).lines().map_while(Result::ok) {
+                *cuoi.lock().unwrap_or_else(|e| e.into_inner()) = d;
+            }
+        })
+    };
+    let mut may = "";
+    loop {
+        if dung.load(Ordering::Relaxed) {
+            let _ = con.kill();
+            let _ = con.wait();
+            return Ok(None);
+        }
+        let d = cuoi.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut t = d.split_whitespace();
+        match t.next() {
+            Some("GPU") => may = " (card đồ họa)",
+            Some("CPU") => may = " (CPU – chậm, khoảng bằng độ dài phim)",
+            Some("TAI") => bao("Tách giọng gốc: đang tải mô hình (~65 MB, một lần)..."),
+            Some("TIEN") => {
+                if let (Some(a), Some(b)) = (
+                    t.next().and_then(|x| x.parse::<f64>().ok()),
+                    t.next().and_then(|x| x.parse::<f64>().ok()),
+                ) {
+                    bao(&format!(
+                        "Tách giọng gốc khỏi nhạc nền{may}: {:.0}%",
+                        100.0 * a / b.max(1.0)
+                    ));
+                }
+            }
+            _ => {}
+        }
+        if let Some(st) = con.try_wait()? {
+            let _ = doc.join();
+            return Ok(Some(st.code().unwrap_or(-1)));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+}
+
+/// Cài onnxruntime vào Python riêng mà KHÔNG đổi phiên bản thư viện nào đang có (ràng buộc theo pip freeze):
+/// thử bản GPU trước, không được thì bản CPU. Bản GPU mà thiếu CUDA thì onnxruntime tự chạy bằng CPU.
+fn cai_onnxruntime(py: &Path, thu: &Path) -> Result<()> {
+    let o = an(Command::new(py)
+        .args(["-m", "pip", "freeze", "--disable-pip-version-check"])
+        .env_remove("PYTHONPATH")
+        .env_remove("PYTHONHOME"))
+    .stdin(Stdio::null())
+    .output()?;
+    let rang_buoc: String = String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter(|d| d.contains("==") && !d.starts_with('-'))
+        .map(|d| format!("{d}\n"))
+        .collect();
+    let rb = thu.join("rang_buoc.txt");
+    std::fs::write(&rb, rang_buoc)?;
+    // 1.26.0 = bản cuối dùng CUDA 12 + cuDNN 9 (khớp torch cu128 của VieNeu); từ 1.27 cần CUDA 13
+    for goi in ["onnxruntime-gpu==1.26.0", "onnxruntime"] {
+        let ok = an(Command::new(py)
+            .args([
+                "-m",
+                "pip",
+                "install",
+                "--no-warn-script-location",
+                "--disable-pip-version-check",
+                "-c",
+            ])
+            .arg(&rb)
+            .arg(goi)
+            .env_remove("PYTHONPATH")
+            .env_remove("PYTHONHOME"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?
+        .success();
+        if ok {
+            return Ok(());
+        }
+    }
+    bail!("không cài được onnxruntime")
 }
 
 #[cfg(test)]
@@ -641,6 +901,7 @@ mod test {
             nguoi: Vec::new(),
             giong_nguoi: Default::default(),
             lech: 0.0,
+            tach_giong: false,
         };
         assert_ne!(
             id_dong("a", "buon", "x", &t, 1.0),
@@ -706,6 +967,7 @@ mod test {
             nguoi: Vec::new(),
             giong_nguoi: Default::default(),
             lech: 0.0,
+            tach_giong: false,
         };
         let kq = thuyet_minh(
             v.phim.as_ref().map(|p| p.duong_dan.as_path()).unwrap(),

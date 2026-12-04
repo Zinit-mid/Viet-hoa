@@ -147,6 +147,8 @@ pub struct TrangPhuDePhim {
     chi_thu: bool,
     /// nhờ AI local rút gọn câu thuyết minh quá dài
     ai_rut_gon: bool,
+    /// tách giọng gốc khỏi nhạc nền trước khi trộn
+    tach_giong: bool,
     /// dời giọng thuyết minh (giây): âm = sớm hơn
     lech_giong: f64,
     /// bảng cách đọc tên riêng (mỗi dòng: Tên => cách viết để đọc)
@@ -181,6 +183,7 @@ impl Default for TrangPhuDePhim {
             cuong_do: 0.7,
             chi_thu: false,
             ai_rut_gon: false,
+            tach_giong: false,
             lech_giong: 0.0,
             ten_doc: crate::thuyet_minh::doc_ten_doc()
                 .iter()
@@ -452,6 +455,7 @@ impl TrangPhuDePhim {
                 HashMap::new()
             },
             lech: self.lech_giong,
+            tach_giong: self.tach_giong,
         };
         let ai_rut_gon = self.ai_rut_gon;
         let (tt, dung) = (self.tt.clone(), self.dung.clone());
@@ -554,6 +558,9 @@ impl TrangPhuDePhim {
                         k.phim_moi.display(),
                         k.bao_cao.display()
                     );
+                    if !k.ghi_chu.is_empty() {
+                        t.thong_bao = format!("{}\n{}", t.thong_bao, k.ghi_chu);
+                    }
                     // chép phụ đề Việt cùng tên phim thuyết minh để VLC / trình phát khác tự hiện
                     if let Some(s) = t.srt.clone() {
                         let _ = std::fs::copy(&s, k.phim_moi.with_extension("srt"));
@@ -850,6 +857,7 @@ impl TrangPhuDePhim {
                     });
                 }
                 crate::kieu::cong_tac(ui, &mut self.ai_rut_gon, "AI local rút gọn câu quá dài để đọc kịp (cần mở Ollama; AI tự tắt trước khi VieNeu đọc)");
+                crate::kieu::cong_tac(ui, &mut self.tach_giong, "Tách giọng gốc khỏi nhạc nền (AI): giữ nguyên nhạc và tiếng động, chỉ hạ giọng gốc khi thuyết minh nói. Lần đầu tải ~65 MB; không có card đồ họa thì chậm (khoảng bằng độ dài phim); lỗi thì tự dùng cách trộn cũ");
                 crate::kieu::cong_tac(ui, &mut self.chi_thu, "Chỉ làm thử 10 dòng đầu (phần còn lại giữ nguyên tiếng gốc – bỏ chọn để làm cả phim)");
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Giọng đọc sớm / muộn:");
