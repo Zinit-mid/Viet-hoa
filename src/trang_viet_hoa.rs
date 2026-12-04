@@ -613,7 +613,11 @@ impl TrangVietHoa {
             return;
         };
         let mut lam: Option<&str> = None;
+        let thay_doi = cd.thay_doi.clone();
         the(ui, "VIỆT HÓA CHỮ", |ui| {
+            if let Some(t) = &thay_doi {
+                ui.label(RichText::new(t).color(Color32::from_rgb(240, 200, 90)));
+            }
             ui.horizontal(|ui| {
                 for (i, d) in vcd::DOT.iter().enumerate() {
                     if ui

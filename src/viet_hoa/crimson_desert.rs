@@ -121,6 +121,35 @@ pub struct CrimsonDesert {
     pub thu_muc_game: PathBuf,
     pub(super) nhom: BTreeMap<String, Paloc>,
     pub viec: ViecDich,
+    /// Game đổi chữ so với lần đọc trước (sau bản cập nhật): câu báo để hiện, None = không đổi / lần đầu.
+    pub thay_doi: Option<String>,
+}
+
+/// So danh mục chữ tiếng Anh cũ / mới theo (file, khóa) – ý tưởng "catalog diff" của
+/// Crimson Desert Localization Builder (user18956325, MIT). → (mới, đổi nội dung, bị bỏ, dòng liệt kê).
+pub fn so_danh_muc(
+    cu: &HashMap<String, String>,
+    moi: &[(String, String)],
+) -> (usize, usize, usize, Vec<String>) {
+    let (mut so_moi, mut so_doi, mut ds) = (0, 0, Vec::new());
+    let mut thay = std::collections::HashSet::new();
+    for (k, v) in moi {
+        thay.insert(k.as_str());
+        let bam = format!("{:x}", md5::compute(v.as_bytes()));
+        match cu.get(k) {
+            None => {
+                so_moi += 1;
+                ds.push(format!("MỚI\t{k}\t{v}"));
+            }
+            Some(b) if *b != bam => {
+                so_doi += 1;
+                ds.push(format!("ĐỔI\t{k}\t{v}"));
+            }
+            _ => {}
+        }
+    }
+    let bo = cu.keys().filter(|k| !thay.contains(k.as_str())).count();
+    (so_moi, so_doi, bo, ds)
 }
 
 impl CrimsonDesert {
@@ -147,11 +176,61 @@ impl CrimsonDesert {
         std::fs::create_dir_all(&du_lieu)?;
         let mut viec = ViecDich::moi(du_lieu, HUONG_DAN, bang_ten);
         viec.ten_game = "Crimson Desert".into();
-        Ok(Self {
+        let mut cd = Self {
             thu_muc_game: thu_muc_game.to_path_buf(),
             nhom,
             viec,
-        })
+            thay_doi: None,
+        };
+        // chỉ để báo, lỗi gì cũng bỏ qua
+        cd.thay_doi = cd.ghi_danh_muc().ok().flatten();
+        Ok(cd)
+    }
+
+    /// So chữ tiếng Anh với lần đọc trước (`danh_muc_en.tsv`: file/khóa → md5 chữ), ghi danh sách câu
+    /// mới / đổi ra `thay_doi_ban_game.txt`, rồi lưu danh mục mới. Câu mới / đổi tự hiện trong số "còn"
+    /// cần dịch vì bộ nhớ dịch tra theo nguyên văn tiếng Anh.
+    fn ghi_danh_muc(&self) -> Result<Option<String>> {
+        let du_lieu = Self::thu_muc_du_lieu();
+        let tep = du_lieu.join("danh_muc_en.tsv");
+        let moi: Vec<(String, String)> = self
+            .nhom
+            .iter()
+            .flat_map(|(f, p)| {
+                p.ds.iter()
+                    .map(move |(_, k, v)| (format!("{f}/{k}"), v.clone()))
+            })
+            .collect();
+        let cu: Option<HashMap<String, String>> = std::fs::read_to_string(&tep).ok().map(|s| {
+            s.lines()
+                .filter_map(|d| d.split_once('\t'))
+                .map(|(k, b)| (k.to_string(), b.to_string()))
+                .collect()
+        });
+        let bao = match &cu {
+            Some(cu) if !cu.is_empty() => {
+                let (so_moi, so_doi, bo, ds) = so_danh_muc(cu, &moi);
+                if so_moi + so_doi + bo == 0 {
+                    return Ok(None);
+                }
+                let ds_tep = du_lieu.join("thay_doi_ban_game.txt");
+                std::fs::write(&ds_tep, ds.join("\n"))?;
+                Some(format!(
+                    "Game đã đổi chữ so với lần đọc trước: {so_moi} câu mới, {so_doi} câu đổi nội dung, {bo} câu bị bỏ. \
+Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách: {}).",
+                    ds_tep.display()
+                ))
+            }
+            _ => None,
+        };
+        let mut s = String::with_capacity(moi.len() * 48);
+        for (k, v) in &moi {
+            s += &format!("{k}\t{:x}\n", md5::compute(v.as_bytes()));
+        }
+        let t = du_lieu.join("danh_muc_en.tsv.tam");
+        std::fs::write(&t, s)?;
+        std::fs::rename(&t, &tep)?;
+        Ok(bao)
     }
 
     /// Chuỗi v trong file f có thuộc diện dịch không (luật của đợt chứa file f).
@@ -547,6 +626,26 @@ pub fn json_mod_tui_do(kq: &[OChua], tui_max: u16, mo_ta: &str) -> serde_json::V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn so_danh_muc_dung() {
+        let bam = |s: &str| format!("{:x}", md5::compute(s.as_bytes()));
+        let cu: HashMap<String, String> = [
+            ("ui/a".to_string(), bam("Open")),
+            ("ui/b".to_string(), bam("Close")),
+            ("ui/c".to_string(), bam("Gone")),
+        ]
+        .into_iter()
+        .collect();
+        let moi = vec![
+            ("ui/a".to_string(), "Open".to_string()),
+            ("ui/b".to_string(), "Close all".to_string()),
+            ("ui/d".to_string(), "New".to_string()),
+        ];
+        let (m, d, b, ds) = so_danh_muc(&cu, &moi);
+        assert_eq!((m, d, b), (1, 1, 1));
+        assert_eq!(ds.len(), 2);
+    }
 
     #[test]
     fn o_chua() {
