@@ -77,7 +77,7 @@ impl Muc {
             ],
             Muc::Video => &[
                 ("Trình phát video", Trang::Video, None),
-                ("Xuất và ghép video", Trang::VideoStudio, None),
+                ("Cắt và ghép video", Trang::VideoStudio, None),
             ],
             Muc::DoFile => &[("Quét và ghi vào game", Trang::DoFile, None)],
             Muc::CaiDat => &[
