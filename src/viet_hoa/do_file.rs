@@ -1458,9 +1458,12 @@ pub fn thu_muc_viec(thu_muc_game: &Path) -> PathBuf {
         .trim_end_matches('\\')
         .to_lowercase();
     let bam = format!("{:x}", md5::compute(chuan.as_bytes()));
-    duong_dan::viet_hoa_game()
+    let tm = duong_dan::viet_hoa_game()
         .join("do_file")
-        .join(format!("{ten}_{}", &bam[..8]))
+        .join(format!("{ten}_{}", &bam[..8]));
+    // dữ liệu nhập từ máy khác (game ở đường dẫn khác) → nhận về đúng tên
+    super::sao_luu::nhan_thu_muc_nhap(&tm);
+    tm
 }
 
 fn md5_file(p: &Path) -> Result<String> {
