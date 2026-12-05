@@ -50,6 +50,9 @@ pub struct Tuy {
     pub tach_giong: bool,
     /// tăng / giảm âm lượng giọng thuyết minh (dB, 0 = như cũ; có chặn đỉnh chống vỡ tiếng)
     pub tang_db: f64,
+    /// nhiều giọng: giả lập giọng gốc của từng người nói (VieNeu nhân bản từ câu thoại gốc);
+    /// người nói không lấy được mẫu thì dùng giọng trong `giong_nguoi`
+    pub giong_goc: bool,
 }
 
 /// Bảng "cách đọc tên riêng" của người dùng: mỗi dòng `Tên => cách viết để đọc` (vd `Jess => Giét`).
@@ -172,6 +175,46 @@ fn bo_tu_kho(file: &str) -> Result<(PathBuf, String)> {
     Ok((thu, sig))
 }
 
+/// Bộ giọng (3 mẫu cảm xúc giống nhau) từ giọng mẫu cắt trong phim. → (thư mục, chữ ký nội dung)
+fn bo_tu_mau(p: &Path) -> Result<(PathBuf, String)> {
+    let b = std::fs::read(p)?;
+    let sig = format!("{:x}", md5::compute(&b))[..12].to_string();
+    let thu = p.with_extension("").with_file_name(format!(
+        "bo_{}",
+        p.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    std::fs::create_dir_all(&thu)?;
+    for k in ["binh_thuong", "gap_rut", "buon"] {
+        std::fs::write(thu.join(format!("{k}.wav")), &b)?;
+    }
+    Ok((thu, sig))
+}
+
+/// Giọng mẫu của từng người nói, cắt từ giọng gốc đã tách (nếu bật tách giọng) hoặc từ phim.
+/// → None nếu bị dừng.
+fn mau_nhan_vat(
+    phim: &Path,
+    dong: &[(f64, f64, String)],
+    tm: &Path,
+    t: &Tuy,
+    dung: &AtomicBool,
+    bao: &dyn Fn(&str),
+) -> Result<Option<crate::giong_nhan_vat::MauNhanVat>> {
+    let mut nguon = phim.to_path_buf();
+    if t.tach_giong {
+        // tách trước để mẫu sạch nhạc nền; kết quả được giữ lại nên bước trộn không tách lại
+        match tach_giong(phim, tm, dung, bao) {
+            Ok(Some((g, _))) => nguon = g,
+            Ok(None) => return Ok(None),
+            Err(e) => duong_dan::nhat_ky(&format!("tách giọng (cho giọng giả lập): {e}")),
+        }
+    }
+    let doan: Vec<(f64, f64)> = dong.iter().map(|d| (d.0, d.1)).collect();
+    let mut nguoi = t.nguoi.clone();
+    nguoi.resize(doan.len(), String::new());
+    crate::giong_nhan_vat::tao_tat_ca(&nguon, tm, &doan, &nguoi, bao).map(Some)
+}
+
 pub fn thu_muc_bo() -> PathBuf {
     duong_dan::du_lieu().join("giong_thuyet_minh")
 }
@@ -200,11 +243,11 @@ pub fn tao_bo(giongs: &[&str], dung: &AtomicBool, bao: &dyn Fn(&str)) -> Result<
     )
 }
 
-fn ffbin(t: &str) -> PathBuf {
+pub(crate) fn ffbin(t: &str) -> PathBuf {
     duong_dan::cong_cu().join("ffmpeg").join("bin").join(t)
 }
 
-fn an(c: &mut Command) -> &mut Command {
+pub(crate) fn an(c: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -361,13 +404,35 @@ pub fn thuyet_minh(
         Some(f) => format!("kho:{f}"),
         None => t.giong.clone(),
     };
+    let mut ghi_chu = String::new();
+    let mau_nv = if t.giong_goc && t.nguoi.iter().any(|l| !l.is_empty()) {
+        match mau_nhan_vat(phim, dong, tm, t, dung, bao) {
+            Ok(Some(m)) => {
+                if !m.ghi_chu.is_empty() {
+                    ghi_chu = format!("Giọng giả lập: {}.", m.ghi_chu.join("; "));
+                }
+                m.mau
+            }
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                duong_dan::nhat_ky(&format!("giọng giả lập: {e}"));
+                ghi_chu = format!(
+                    "Không lấy được giọng gốc nhân vật ({e}) nên dùng giọng đã chọn cho từng người."
+                );
+                Default::default()
+            }
+        }
+    } else {
+        Default::default()
+    };
     let giong_dong: Vec<String> = loc
         .iter()
         .map(|&i| {
-            t.nguoi
-                .get(i)
-                .filter(|l| !l.is_empty())
-                .and_then(|l| t.giong_nguoi.get(l))
+            let l = t.nguoi.get(i).filter(|l| !l.is_empty());
+            if let Some(l) = l.filter(|l| mau_nv.contains_key(*l)) {
+                return format!("goc:{l}");
+            }
+            l.and_then(|l| t.giong_nguoi.get(l))
                 .cloned()
                 .unwrap_or_else(|| mac_dinh.clone())
         })
@@ -382,11 +447,18 @@ pub fn thuyet_minh(
     let n = dl.len();
     let mut da_doc = 0usize;
     for (g, chi_so) in &nhom {
+        let goc = g
+            .strip_prefix("goc:")
+            .and_then(|l| Some((l, mau_nv.get(l)?)));
         let (tu_kho, preset) = match g.strip_prefix("kho:") {
             Some(f) => (Some(f.to_string()), t.giong.clone()),
+            None if goc.is_some() => (None, t.giong.clone()),
             None => (None, g.clone()),
         };
-        let (bo_dir, giong_id) = if let Some(f) = &tu_kho {
+        let (bo_dir, giong_id) = if let Some((l, p)) = goc {
+            let (d, sig) = bo_tu_mau(p)?;
+            (Some(d), format!("goc:{l}#{sig}"))
+        } else if let Some(f) = &tu_kho {
             let (d, sig) = bo_tu_kho(f)?;
             (Some(d), format!("kho:{f}#{sig}"))
         } else {
@@ -418,10 +490,13 @@ pub fn thuyet_minh(
             "che_do": "doc", "giong": preset, "ra": wav_dir.to_string_lossy(), "ds": ds,
             "bo": bo_dir.map(|d| d.to_string_lossy().into_owned()),
             "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": TOI_DA_NEN,
+            // mẫu cắt từ phim còn lẫn nhạc / tiếng động: để VieNeu khử ồn mẫu
+            "khu_on": goc.is_some() && !t.tach_giong,
         });
-        let ten_hien = match &tu_kho {
-            Some(f) => format!("{f} (giọng của bạn)"),
-            None => preset.clone(),
+        let ten_hien = match (&tu_kho, goc) {
+            (Some(f), _) => format!("{f} (giọng của bạn)"),
+            (None, Some((l, _))) => format!("giả lập giọng gốc của {l}"),
+            _ => preset.clone(),
         };
         bao(&format!(
             "VieNeu đang đọc {} dòng bằng giọng {ten_hien}...",
@@ -553,14 +628,13 @@ pub fn thuyet_minh(
         if co_hinh { "mp4" } else { "m4a" }
     ));
     let giong_m4a = thu_ra.join(format!("{ten}_thuyetminh_giong.m4a"));
-    let mut ghi_chu = String::new();
     let tach = if t.tach_giong {
         match tach_giong(phim, tm, dung, bao) {
             Ok(Some(x)) => Some(x),
             Ok(None) => return Ok(None),
             Err(e) => {
-                ghi_chu = format!(
-                    "Tách giọng gốc không được ({e}) nên đã dùng cách trộn cũ (hạ cả tiếng gốc)."
+                ghi_chu += &format!(
+                    " Tách giọng gốc không được ({e}) nên đã dùng cách trộn cũ (hạ cả tiếng gốc)."
                 );
                 duong_dan::nhat_ky(&format!("tách giọng: {e}"));
                 None
@@ -580,7 +654,7 @@ pub fn thuyet_minh(
         dung,
     );
     if let (Some(_), Err(e)) = (&tach, &ket) {
-        ghi_chu = format!("Trộn kiểu tách giọng lỗi ({e}) nên đã dùng cách trộn cũ.");
+        ghi_chu += &format!(" Trộn kiểu tách giọng lỗi ({e}) nên đã dùng cách trộn cũ.");
         duong_dan::nhat_ky(&format!("trộn tách giọng: {e}"));
         ket = tron(phim, &giong_wav, None, co_hinh, &phim_moi, t.tang_db, dung);
     }
@@ -612,7 +686,7 @@ pub fn thuyet_minh(
         bo_qua,
         so_cat,
         bao_cao,
-        ghi_chu,
+        ghi_chu: ghi_chu.trim().to_string(),
     }))
 }
 
@@ -987,6 +1061,7 @@ mod test {
             giong_nguoi: Default::default(),
             lech: 0.0,
             tach_giong: false,
+            giong_goc: false,
             tang_db: 0.0,
         };
         assert_ne!(
@@ -1054,6 +1129,7 @@ mod test {
             giong_nguoi: Default::default(),
             lech: 0.0,
             tach_giong: false,
+            giong_goc: false,
             tang_db: 0.0,
         };
         let kq = thuyet_minh(
