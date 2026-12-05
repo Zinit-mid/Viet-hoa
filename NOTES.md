@@ -289,3 +289,8 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 ## v0.6.27 (sửa thiếu script khi exe nằm trong thư mục có mã nguồn)
 - Người dùng: chia người nói báo "thiếu D:\Việt hóa\scripts\gioi_tinh_giong.py – chỉ dùng cao độ". Nguyên nhân: `D:\Việt hóa` là bản checkout mã nguồn cũ (có `Cargo.toml`), nên `goc()` coi đó là chạy từ mã nguồn và `chep_script_nhung` bỏ qua, không chép script nhúng ra `scripts\`. Bản tự cập nhật vì vậy thiếu `gioi_tinh_giong.py`, `tach_giong.py` và giữ script cũ.
 - Sửa: chỉ bỏ qua khi exe nằm trong thư mục `target\` (do cargo build) **và** có `Cargo.toml`; còn lại luôn chép (ghi đè file khác nội dung).
+
+## v0.6.28 (sửa văng app khi bấm vào Video)
+- Người dùng: bấm mục Video là app tắt ngay. Windows Event Log: `ucrtbase.dll`, mã `0xc0000409` (FAST_FAIL 7 = `abort()` của mã C), không có dòng "LỖI NẶNG" trong nhật ký (không phải panic Rust).
+- Nguyên nhân: `Preview::ve_cai_dat` (vẽ mỗi khung hình ở trang Video) gọi `Api::load()` để biết đã có thư viện video chưa → mỗi khung hình nạp rồi `FreeLibrary` libmpv-2.dll cùng các DLL phụ thuộc; khi gỡ DLL có lúc tự abort.
+- Sửa: `Api::co_san()` nạp một lần, nạp được thì giữ DLL suốt đời app (`mem::forget`), các lần sau chỉ đọc cờ. Đóng trình phát cũng không còn gỡ libmpv khỏi bộ nhớ.
