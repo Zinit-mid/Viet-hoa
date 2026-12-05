@@ -14,6 +14,7 @@ mod duong_dan;
 mod giao_dien;
 mod gioi_tinh_giong;
 mod giong_doc;
+mod giong_nhan_vat;
 mod go_viet;
 mod kho_kien_thuc;
 mod kho_tim;

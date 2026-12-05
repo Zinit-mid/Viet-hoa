@@ -125,6 +125,8 @@ pub struct TrangPhuDePhim {
     nhieu_giong: bool,
     /// sau khi AI chia, nghe giọng thật (cao độ + mô hình) để sửa nam / nữ cho đúng
     kiem_giong: bool,
+    /// giả lập giọng gốc từng nhân vật (VieNeu nhân bản từ câu thoại gốc)
+    giong_goc: bool,
     /// cửa sổ chọn người nói từng dòng đang mở
     mo_ds_nguoi: bool,
     nguoi: Vec<String>,
@@ -167,6 +169,7 @@ impl Default for TrangPhuDePhim {
             thu_vien: Default::default(),
             nhieu_giong: false,
             kiem_giong: true,
+            giong_goc: false,
             mo_ds_nguoi: false,
             nguoi: Vec::new(),
             giong_nguoi: HashMap::new(),
@@ -470,6 +473,7 @@ impl TrangPhuDePhim {
             lech: self.lech_giong,
             tach_giong: self.tach_giong,
             tang_db: self.am_db,
+            giong_goc: self.nhieu_giong && self.giong_goc,
         };
         let ai_rut_gon = self.ai_rut_gon;
         let (tt, dung) = (self.tt.clone(), self.dung.clone());
@@ -1004,7 +1008,19 @@ impl TrangPhuDePhim {
             ui.label(RichText::new("Chưa có người nói nào. Bấm \"AI chia người nói\" hoặc \"+ Thêm người nói\". Dòng chưa gán người nói dùng giọng chọn ở trên.").small().weak());
             return;
         }
-        ui.label(RichText::new("Giọng của từng người nói:").strong());
+        crate::kieu::cong_tac(
+            ui,
+            &mut self.giong_goc,
+            "Giọng giả lập giống giọng gốc nhân vật: lấy vài câu thoại gốc của từng người nói, VieNeu đọc tiếng Việt bằng giọng đó (cùng nam / nữ, âm sắc, độ cao). Người nói không có câu nào nói riêng đủ rõ thì dùng giọng chọn bên dưới. Bật thêm \"Tách giọng gốc khỏi nhạc nền\" thì mẫu sạch hơn. Chỉ dùng xem phim cá nhân, không phát tán",
+        );
+        ui.label(
+            RichText::new(if self.giong_goc {
+                "Giọng dự phòng của từng người nói (khi không lấy được giọng gốc):"
+            } else {
+                "Giọng của từng người nói:"
+            })
+            .strong(),
+        );
         let nguoi = self.nguoi.clone();
         for (i, n) in nguoi.iter().enumerate() {
             ui.horizontal(|ui| {

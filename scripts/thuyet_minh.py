@@ -104,7 +104,7 @@ for mau, lst in nhom.items():
     lst.sort(key=lambda d: len(d["text"]))
     for i in range(0, len(lst), LO):
         lo = lst[i:i + LO]
-        kw = {"ref_audio": mau, "denoise": False} if mau else {"voice": viec.get("giong") or None}
+        kw = {"ref_audio": mau, "denoise": bool(viec.get("khu_on"))} if mau else {"voice": viec.get("giong") or None}
         try:
             wavs = tts.infer_batch([d["text"] for d in lo], **kw)
         except Exception as e:
