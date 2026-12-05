@@ -2,6 +2,7 @@
 //! Việt Hóa – dịch màn hình game Anh→Việt, Việt hóa file game, lồng tiếng, phụ đề phim.
 
 mod ai_local;
+mod am_luong;
 mod bo_chu_viet;
 mod cap_nhat;
 mod cau_hinh;

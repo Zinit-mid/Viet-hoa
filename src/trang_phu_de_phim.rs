@@ -151,6 +151,8 @@ pub struct TrangPhuDePhim {
     tach_giong: bool,
     /// dời giọng thuyết minh (giây): âm = sớm hơn
     lech_giong: f64,
+    /// dB thêm cho giọng thuyết minh
+    am_db: f64,
     /// bảng cách đọc tên riêng (mỗi dòng: Tên => cách viết để đọc)
     ten_doc: String,
     /// vùng chữ Anh dính trong hình để AI xóa
@@ -185,6 +187,7 @@ impl Default for TrangPhuDePhim {
             ai_rut_gon: false,
             tach_giong: false,
             lech_giong: 0.0,
+            am_db: crate::am_luong::doc(crate::am_luong::Loai::Phim),
             ten_doc: crate::thuyet_minh::doc_ten_doc()
                 .iter()
                 .map(|(a, b)| format!("{a} => {b}"))
@@ -466,6 +469,7 @@ impl TrangPhuDePhim {
             },
             lech: self.lech_giong,
             tach_giong: self.tach_giong,
+            tang_db: self.am_db,
         };
         let ai_rut_gon = self.ai_rut_gon;
         let (tt, dung) = (self.tt.clone(), self.dung.clone());
@@ -868,6 +872,10 @@ impl TrangPhuDePhim {
                 }
                 crate::kieu::cong_tac(ui, &mut self.ai_rut_gon, "AI local rút gọn câu quá dài để đọc kịp (cần mở Ollama; AI tự tắt trước khi VieNeu đọc)");
                 crate::kieu::cong_tac(ui, &mut self.tach_giong, "Tách giọng gốc khỏi nhạc nền (AI): giữ nguyên nhạc và tiếng động, chỉ hạ giọng gốc khi thuyết minh nói. Lần đầu tải ~65 MB; không có card đồ họa thì chậm (khoảng bằng độ dài phim); lỗi thì tự dùng cách trộn cũ");
+                let noi_mau: Vec<PathBuf> = self.ds.lock().unwrap().tm.iter().map(|t| t.join("thuyet_minh")).collect();
+                if let Some(tb) = crate::am_luong::ve(ui, crate::am_luong::Loai::Phim, &mut self.am_db, 0.0, &noi_mau) {
+                    self.tt.lock().unwrap().thong_bao = tb;
+                }
                 crate::kieu::cong_tac(ui, &mut self.chi_thu, "Chỉ làm thử 10 dòng đầu (phần còn lại giữ nguyên tiếng gốc – bỏ chọn để làm cả phim)");
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Giọng đọc sớm / muộn:");

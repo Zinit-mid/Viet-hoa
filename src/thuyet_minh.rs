@@ -48,6 +48,8 @@ pub struct Tuy {
     /// tách giọng gốc khỏi nhạc nền (mô hình UVR MDX) rồi chỉ hạ giọng gốc khi thuyết minh nói;
     /// lỗi thì tự quay về cách trộn cũ
     pub tach_giong: bool,
+    /// tăng / giảm âm lượng giọng thuyết minh (dB, 0 = như cũ; có chặn đỉnh chống vỡ tiếng)
+    pub tang_db: f64,
 }
 
 /// Bảng "cách đọc tên riêng" của người dùng: mỗi dòng `Tên => cách viết để đọc` (vd `Jess => Giét`).
@@ -568,11 +570,19 @@ pub fn thuyet_minh(
         None
     };
     bao("Đang trộn giọng thuyết minh vào phim (ffmpeg)...");
-    let mut ket = tron(phim, &giong_wav, tach.as_ref(), co_hinh, &phim_moi, dung);
+    let mut ket = tron(
+        phim,
+        &giong_wav,
+        tach.as_ref(),
+        co_hinh,
+        &phim_moi,
+        t.tang_db,
+        dung,
+    );
     if let (Some(_), Err(e)) = (&tach, &ket) {
         ghi_chu = format!("Trộn kiểu tách giọng lỗi ({e}) nên đã dùng cách trộn cũ.");
         duong_dan::nhat_ky(&format!("trộn tách giọng: {e}"));
-        ket = tron(phim, &giong_wav, None, co_hinh, &phim_moi, dung);
+        ket = tron(phim, &giong_wav, None, co_hinh, &phim_moi, t.tang_db, dung);
     }
     if !ket? {
         return Ok(None);
@@ -582,6 +592,12 @@ pub fn thuyet_minh(
     an(&mut c2)
         .args(["-y", "-v", "error", "-i"])
         .arg(&giong_wav)
+        .args(
+            crate::am_luong::loc_ffmpeg(t.tang_db)
+                .map(|f| ["-af".to_string(), f])
+                .into_iter()
+                .flatten(),
+        )
         .args(["-t", &format!("{dai:.2}"), "-c:a", "aac", "-b:a", "96k"])
         .arg(&giong_m4a)
         .stdout(Stdio::null())
@@ -608,6 +624,7 @@ fn tron(
     tach: Option<&(PathBuf, PathBuf)>,
     co_hinh: bool,
     phim_moi: &Path,
+    tang_db: f64,
     dung: &AtomicBool,
 ) -> Result<bool> {
     let mut c = Command::new(ffbin("ffmpeg.exe"));
@@ -620,10 +637,7 @@ fn tron(
         c.arg("-i").arg(g).arg("-i").arg(n);
     }
     // có tách: chỉ giọng gốc bị hạ mạnh khi thuyết minh nói; nhạc nền / tiếng động giữ nguyên
-    c.args([
-        "-filter_complex",
-        if tach.is_some() { LOC_TACH } else { LOC_CU },
-    ]);
+    c.args(["-filter_complex", &loc_tron(tach.is_some(), tang_db)]);
     if co_hinh {
         c.args(["-map", "0:v", "-c:v", "copy"]);
     }
@@ -656,6 +670,21 @@ fn tron(
 const LOC_CU: &str = "[1:a]asplit=2[sc][n];[0:a][sc]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=450[bg];[bg][n]amix=inputs=2:duration=first:normalize=0[m]";
 /// Có tách giọng (đầu vào 2 = giọng gốc, 3 = nhạc nền): chỉ hạ giọng gốc, giữ nhạc nền.
 const LOC_TACH: &str = "[1:a]asplit=2[sc][n];[2:a][sc]sidechaincompress=threshold=0.01:ratio=20:attack=10:release=350[v];[3:a][v][n]amix=inputs=3:duration=first:normalize=0[m]";
+
+/// Bộ lọc trộn. `tang_db` ≠ 0: chỉ nhánh giọng thuyết minh được tăng / giảm (nhánh điều khiển hạ tiếng gốc
+/// giữ nguyên nên mức hạ không đổi), rồi chặn đỉnh cả bản trộn để không vỡ tiếng.
+fn loc_tron(tach: bool, tang_db: f64) -> String {
+    let goc = if tach { LOC_TACH } else { LOC_CU };
+    if tang_db == 0.0 {
+        return goc.to_string();
+    }
+    goc.replacen(
+        "[1:a]asplit=2[sc][n];",
+        &format!("[1:a]asplit=2[sc][n0];[n0]volume={tang_db:.1}dB[n];"),
+        1,
+    )
+    .replacen("[m]", "[m0];[m0]alimiter=limit=0.95:level=0[m]", 1)
+}
 
 /// Tách tiếng phim thành (giọng gốc, nhạc nền) bằng `scripts\tach_giong.py` (mô hình UVR-MDX-NET-Voc_FT,
 /// cách chạy theo python-audio-separator, MIT). Kết quả lưu trong `tm\tach_giong`, làm lại chỉ khi đổi phim.
@@ -868,6 +897,62 @@ mod test {
     use super::*;
 
     #[test]
+    fn loc_tron_tang_giong() {
+        assert_eq!(loc_tron(false, 0.0), LOC_CU);
+        let l = loc_tron(true, 6.0);
+        assert!(l.starts_with("[1:a]asplit=2[sc][n0];[n0]volume=6.0dB[n];"));
+        assert!(l.ends_with("[m0];[m0]alimiter=limit=0.95:level=0[m]"));
+        assert_eq!(l.matches("[m]").count(), 1);
+        // chạy thật bằng ffmpeg nếu máy có (Linux CI / sandbox)
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok()
+        {
+            for tach in [false, true] {
+                let mut c = std::process::Command::new("ffmpeg");
+                c.args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=f=220:d=1",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=f=440:d=1",
+                ]);
+                if tach {
+                    c.args([
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "sine=f=330:d=1",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "anoisesrc=d=1:a=0.1",
+                    ]);
+                }
+                let o = c
+                    .args([
+                        "-filter_complex",
+                        &loc_tron(tach, 12.0),
+                        "-map",
+                        "[m]",
+                        "-f",
+                        "null",
+                        "-",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            }
+        }
+    }
+
+    #[test]
     fn phan_loai_dung() {
         assert_eq!(phan_loai("Chạy mau! Chúng đang đuổi theo!"), "gap_rut");
         assert_eq!(phan_loai("Được rồi!"), "nhan_manh");
@@ -902,6 +987,7 @@ mod test {
             giong_nguoi: Default::default(),
             lech: 0.0,
             tach_giong: false,
+            tang_db: 0.0,
         };
         assert_ne!(
             id_dong("a", "buon", "x", &t, 1.0),
@@ -968,6 +1054,7 @@ mod test {
             giong_nguoi: Default::default(),
             lech: 0.0,
             tach_giong: false,
+            tang_db: 0.0,
         };
         let kq = thuyet_minh(
             v.phim.as_ref().map(|p| p.duong_dan.as_path()).unwrap(),

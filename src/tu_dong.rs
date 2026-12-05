@@ -173,11 +173,18 @@ pub fn chay(game: &Game, t: &TuyChon, dung: &Arc<AtomicBool>, bc: &Bc) -> Result
                     ('B', "LongTieng_DanThuong.zip"),
                 ] {
                     let zip = duong_dan::desktop().join(ten);
-                    let kq =
-                        cd.long_tieng_phan(phan, &lv, &zip, 6.0, dung, bc.bao, &|a, b, s| {
+                    let kq = cd.long_tieng_phan(
+                        phan,
+                        &lv,
+                        &zip,
+                        6.0 + crate::am_luong::doc(crate::am_luong::Loai::Game),
+                        dung,
+                        bc.bao,
+                        &|a, b, s| {
                             (bc.tien)(a, b, 0.0);
                             (bc.bao)(&format!("Lồng tiếng {phan}: {s} ({a}/{b})"));
-                        })?;
+                        },
+                    )?;
                     match kq {
                         None => return Ok("Đã dừng – bấm lại để làm tiếp lồng tiếng.".into()),
                         Some(k) => {
@@ -213,10 +220,16 @@ pub fn chay(game: &Game, t: &TuyChon, dung: &Arc<AtomicBool>, bc: &Bc) -> Result
             }
             if t.long_tieng && loai != LoaiTr::Shadow {
                 let _ai = crate::ai_local::KhoaLongTieng::vao()?;
-                let kq = x.long_tieng(false, 4.0, dung, bc.bao, &|a, b, s| {
-                    (bc.tien)(a, b, 0.0);
-                    (bc.bao)(&format!("{s} ({a}/{b})"));
-                })?;
+                let kq = x.long_tieng(
+                    false,
+                    4.0 + crate::am_luong::doc(crate::am_luong::Loai::Game),
+                    dung,
+                    bc.bao,
+                    &|a, b, s| {
+                        (bc.tien)(a, b, 0.0);
+                        (bc.bao)(&format!("{s} ({a}/{b})"));
+                    },
+                )?;
                 match kq {
                     None => return Ok("Đã dừng – bấm lại để làm tiếp lồng tiếng.".into()),
                     Some(k) => ra.push(format!(

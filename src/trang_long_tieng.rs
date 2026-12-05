@@ -52,6 +52,7 @@ pub struct TrangLongTieng {
     kho: Vec<String>,
     kho_so: usize,
     them: crate::them_giong::ThemGiong,
+    am_db: f64,
 }
 
 impl Default for TrangLongTieng {
@@ -68,6 +69,7 @@ impl Default for TrangLongTieng {
             kho: clone_giong::liet_ke(),
             kho_so: 0,
             them: Default::default(),
+            am_db: crate::am_luong::doc(crate::am_luong::Loai::Game),
         }
     }
 }
@@ -386,6 +388,16 @@ impl TrangLongTieng {
             let co_viet = self.tt.lock().unwrap().clips.iter().any(|c| c.vi.is_some());
             let da_lam = lv.join("LongTieng").is_dir();
             let da_cai = lv.join("sao_luu_goc").is_dir();
+            if let Some(tb) = crate::am_luong::ve(
+                ui,
+                crate::am_luong::Loai::Game,
+                &mut self.am_db,
+                0.0,
+                std::slice::from_ref(&lv),
+            ) {
+                self.tt.lock().unwrap().thong_bao = tb;
+            }
+            let am_db = self.am_db;
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(ui, "long_tieng", "Lồng tiếng", "Đang lồng", crate::kieu::CAM, !ban && co_viet) {
                     let (dir, lv2, gan) = (g.thu_muc.clone(), lv.clone(), self.gan.clone());
@@ -399,6 +411,7 @@ impl TrangLongTieng {
                             &lv2,
                             &clips,
                             &gan,
+                            am_db,
                             dung,
                             &move |s| t1.lock().unwrap().thong_bao = s.to_string(),
                             &move |a, b, s| {

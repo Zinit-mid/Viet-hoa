@@ -112,20 +112,7 @@ pub fn chuan_hoa(x: &[f32], ts: u32, tang_db: f64) -> Vec<f32> {
     } else {
         x.to_vec()
     };
-    if tang_db != 0.0 {
-        let g = 10f64.powf(tang_db / 20.0) as f32;
-        let t = 0.85f32;
-        for v in y.iter_mut() {
-            let s = *v * g;
-            let a = s.abs();
-            *v = if a <= t {
-                s
-            } else {
-                s.signum() * (t + (1.0 - t) * ((a - t) / (1.0 - t)).tanh())
-            };
-        }
-    }
-    y.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
+    crate::am_luong::tang(&mut y, tang_db);
     y
 }
 
