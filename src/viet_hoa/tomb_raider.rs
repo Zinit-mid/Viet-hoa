@@ -1905,9 +1905,23 @@ impl TombRaider {
         Ok(p)
     }
 
+    /// Xóa giọng mẫu + câu đã đọc + đoạn đã lồng của người nói `g` (đổi giọng → làm lại).
+    fn xoa_da_long(&self, g: &str) {
+        let _ = std::fs::remove_dir_all(self.thu_wav(g));
+        for (m, t) in &self.mul {
+            if nguoi_noi(&t.ten) == g {
+                for c in 0..t.k.max(1) {
+                    let _ = std::fs::remove_file(self.ten_mp3(m, c));
+                }
+            }
+        }
+    }
+
     /// TR2013: giọng mẫu người dùng gửi (`phan_bo.json` {"TR2013": {người_nói: file.wav}}).
     /// Đổi file → chép làm giọng mẫu, xóa câu đã đọc + đoạn đã lồng của người đó để làm lại.
-    fn dung_giong_rieng(&self) {
+    /// Bật giọng giả lập: `gia_lap` = true → bỏ giọng riêng đang dùng (giọng mẫu sẽ tạo lại từ giọng gốc);
+    /// gọi lại sau bước tạo mẫu với `chi_thieu` = true để người không tạo được mẫu dùng giọng riêng.
+    fn dung_giong_rieng(&self, gia_lap: bool, chi_thieu: bool) {
         let mut cac = vec![thu_muc_lam_viec(&self.thu_muc_game).join("giong_rieng")];
         cac.extend(
             "CDEFGHIJK"
@@ -1943,22 +1957,37 @@ impl TombRaider {
             );
             let mau = self.mau_giong(&g);
             let ghi = PathBuf::from(format!("{}.nguon.txt", mau.display()));
-            if mau.is_file() && std::fs::read_to_string(&ghi).is_ok_and(|s| s.trim() == dau) {
+            let cu = std::fs::read_to_string(&ghi).unwrap_or_default();
+            let cu = cu.trim();
+            if gia_lap {
+                // "du_phong": lần trước không tạo được mẫu từ giọng gốc → giữ giọng riêng, khỏi đọc lại
+                if ghi.is_file() && !cu.starts_with("du_phong ") {
+                    // đang dùng giọng riêng → bỏ để bước 2 tạo mẫu từ giọng gốc
+                    let _ = std::fs::remove_file(&mau);
+                    let _ = std::fs::remove_file(&ghi);
+                    self.xoa_da_long(&g);
+                }
+                continue;
+            }
+            if chi_thieu && mau.is_file() {
+                continue;
+            }
+            if mau.is_file() && cu.trim_start_matches("du_phong ") == dau {
                 continue;
             }
             let _ = std::fs::create_dir_all(mau.parent().unwrap());
+            self.xoa_da_long(&g);
             if std::fs::write(&mau, &b).is_err() {
                 continue;
             }
-            let _ = std::fs::remove_dir_all(self.thu_wav(&g));
-            for (m, t) in &self.mul {
-                if nguoi_noi(&t.ten) == g {
-                    for c in 0..t.k.max(1) {
-                        let _ = std::fs::remove_file(self.ten_mp3(m, c));
-                    }
-                }
-            }
-            let _ = std::fs::write(&ghi, dau);
+            let _ = std::fs::write(
+                &ghi,
+                if chi_thieu {
+                    format!("du_phong {dau}")
+                } else {
+                    dau
+                },
+            );
         }
     }
 
@@ -1983,6 +2012,7 @@ impl TombRaider {
             );
         }
         let lv = self.thu_muc_giong();
+        let gia_lap = crate::giong_nhan_vat::gia_lap_game();
         if self.loai == LoaiTr::Tr2013 {
             // đổi cách tạo giọng → bỏ các đoạn đã lồng bằng giọng cũ
             let dau = lv.join("ban_mau.txt");
@@ -1992,7 +2022,7 @@ impl TombRaider {
                 std::fs::create_dir_all(&lv)?;
                 std::fs::write(&dau, self.ban_mau())?;
             }
-            self.dung_giong_rieng();
+            self.dung_giong_rieng(gia_lap, false);
         }
         for t in ["goc", "mau", "wav", "mp3", "tam"] {
             std::fs::create_dir_all(lv.join(t))?;
@@ -2242,6 +2272,10 @@ impl TombRaider {
             )?
         {
             return Ok(None);
+        }
+        if gia_lap && self.loai == LoaiTr::Tr2013 {
+            // người không tạo được mẫu từ giọng gốc → dùng giọng riêng đã chọn
+            self.dung_giong_rieng(false, true);
         }
 
         // 3. VieNeu đọc từng câu (tên riêng phiên âm sang cách đọc tiếng Việt)

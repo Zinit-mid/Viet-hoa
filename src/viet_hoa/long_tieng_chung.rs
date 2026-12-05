@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::cd_giong::lam_sach_loi;
 use super::{giong_vieneu as gv, phien_am, wwise};
-use crate::duong_dan;
+use crate::{duong_dan, giong_nhan_vat};
 
 pub const DUOI: [&str; 5] = ["wav", "ogg", "mp3", "flac", "opus"];
 
@@ -328,6 +328,21 @@ fn mau_tu_goc(game: &Path, cau: &[&Clip], ra: &Path, tam: &Path) -> Result<bool>
     Ok(true)
 }
 
+/// Giọng giả lập: mẫu 8 giây làm sạch từ các câu gốc của người nói (`giong_nhan_vat::gom_mau`).
+fn gia_lap_tu_goc(game: &Path, cau: &[&Clip], ra: &Path, tam: &Path) -> bool {
+    if std::fs::create_dir_all(tam).is_err() {
+        return false;
+    }
+    let giay: Vec<f64> = cau.iter().map(|c| c.giay).collect();
+    let kq = giong_nhan_vat::gom_mau(
+        giong_nhan_vat::thu_tu_cau(&giay)
+            .into_iter()
+            .filter_map(|i| giai_ma(&game.join(&cau[i].rel), tam)),
+    );
+    let _ = std::fs::remove_dir_all(tam);
+    kq.is_ok_and(|y| wwise::ghi_wav16(ra, &y, 48000).is_ok())
+}
+
 /// Mã hóa WAV về đúng định dạng / tần số / số kênh của file gốc.
 fn ma_hoa_lai(wav: &Path, c: &Clip, ra: &Path, tang_db: f64) -> bool {
     let duoi = c.rel.rsplit('.').next().unwrap_or("wav").to_lowercase();
@@ -408,6 +423,7 @@ pub fn long_tieng(
         theo_nguoi.entry(c.nguoi.clone()).or_default().push(c);
     }
     let tam = lv.join("tam");
+    let bat_gia_lap = giong_nhan_vat::gia_lap_game();
     let mut viec = Vec::new();
     let mut thieu = Vec::new();
     let mut ds_nguoi: Vec<(&String, &Vec<&Clip>)> = theo_nguoi.iter().collect();
@@ -421,16 +437,46 @@ pub fn long_tieng(
         let thu = lv.join("giong").join(ng.as_str());
         std::fs::create_dir_all(&thu)?;
         let mau = thu.join("mau.wav");
-        if let Some(k) = gan.get(ng.as_str()).filter(|p| p.is_file()) {
+        let moi: Vec<&Clip> = clips.iter().filter(|c| &c.nguoi == *ng).collect();
+        // nguồn giọng mẫu: giả lập (công tắc chung) > giọng chọn trong kho > nhái giọng gốc kiểu cũ
+        let dau_tep = thu.join("nguon_mau.txt");
+        let cu = std::fs::read_to_string(&dau_tep).ok();
+        let kho = gan.get(ng.as_str()).filter(|p| p.is_file());
+        // mẫu đang có là giọng gốc (nhái kiểu cũ / giả lập), không phải giọng kho
+        let cu_la_goc = match cu.as_deref() {
+            None => kho.is_none(),
+            Some(c) => c == "goc" || c == giong_nhan_vat::DAU_GIA_LAP,
+        };
+        let (dau, doi) = if bat_gia_lap && mau.is_file() && cu_la_goc {
+            (giong_nhan_vat::DAU_GIA_LAP.to_string(), false)
+        } else if bat_gia_lap && gia_lap_tu_goc(game, &moi, &mau, &tam.join("mau")) {
+            (giong_nhan_vat::DAU_GIA_LAP.to_string(), true)
+        } else if let Some(k) = kho {
             std::fs::copy(k, &mau)?;
-        } else if !mau.is_file() {
-            // nhái giọng gốc của chính người nói này (chọn từ mọi clip có thời lượng hợp lý)
-            let moi: Vec<&Clip> = clips.iter().filter(|c| &c.nguoi == *ng).collect();
-            if !mau_tu_goc(game, &moi, &mau, &tam.join("mau"))? {
+            let d = format!("kho {:x}", md5::compute(std::fs::read(k)?));
+            // chưa có dấu (bản cũ) → coi như cùng giọng, giữ câu đã đọc như trước
+            let doi = cu.as_deref().is_some_and(|c| c != d);
+            (d, doi)
+        } else {
+            if !cu_la_goc {
+                let _ = std::fs::remove_file(&mau);
+            }
+            if !mau.is_file() && !mau_tu_goc(game, &moi, &mau, &tam.join("mau"))? {
                 thieu.push(ng.to_string());
                 continue;
             }
+            // mẫu giả lập cũng là giọng gốc → giữ, khỏi đọc lại
+            let d = cu
+                .clone()
+                .filter(|s| s == giong_nhan_vat::DAU_GIA_LAP)
+                .unwrap_or_else(|| "goc".into());
+            (d, !cu_la_goc)
+        };
+        if doi {
+            // đổi giọng mẫu → đọc lại các câu của người này
+            let _ = std::fs::remove_dir_all(thu.join("wav"));
         }
+        let _ = std::fs::write(&dau_tep, &dau);
         let r = std::fs::read(&mau)
             .ok()
             .and_then(|b| wwise::doc_wav(&b).ok())

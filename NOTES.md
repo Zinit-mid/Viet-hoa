@@ -294,3 +294,11 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Giao diện: công tắc trong phần Nhiều giọng (mặc định tắt); danh sách giọng từng người đổi thành "giọng dự phòng". Ghi rõ chỉ dùng xem phim cá nhân.
 - Đã thử trong sandbox Linux: `cargo check` / `clippy` Windows không cảnh báo mới; 2 test `chon_doan` chạy trong crate tạm; lệnh ffmpeg cắt đoạn chạy thật ra đúng độ dài.
 - Chưa thử trên Windows: VieNeu nhân bản từ mẫu tiếng ANH (tài liệu VieNeu không nói về mẫu khác ngôn ngữ – có thể nghe hơi lơ lớ), chất lượng mẫu khi phim nhiều nhạc nền, toàn bộ luồng thuyết minh thật.
+
+## v0.6.29 (giọng giả lập cho lồng tiếng game – cần gộp v0.6.28 trước)
+- Công tắc chung "Giọng giả lập giống giọng gốc từng nhân vật" (`du_lieu\gia_lap_giong_game.txt`) trên thẻ lồng tiếng Crimson Desert, Rise / TR2013 và trang Lồng tiếng game (file thoại rời). Mặc định tắt = như cũ.
+- Dùng lại `giong_nhan_vat.rs` (v0.6.28): `thu_tu_cau` chọn câu gốc 3–9 giây trước, `gom_mau` giải mã dần, bỏ câu < 1 giây / quá nhỏ, gom ~14 giây / 6 câu → `ghep_mau` (= `clone_giong::chuan_bi`: lọc 70 Hz, bỏ lặng, 8 giây) rồi đưa về độ to giọng gốc.
+- Crimson Desert: người nói trong `_tay` (ghim tay) giữ giọng đã ghim. Dấu `_giong_rieng.txt` = `gia_lap v1`; mẫu cũ đã nhái giọng gốc (chưa từng gán giọng riêng) được giữ, không đọc lại. Không tạo được mẫu → giọng trong phan_bo.json như cũ.
+- File thoại rời: dấu nguồn mẫu `giong\<người>\nguon_mau.txt` (gia_lap / kho md5 / goc); đổi nguồn → xóa `wav` của người đó để đọc lại (trước đây đổi giọng kho không đọc lại).
+- TR2013: bật giả lập → bỏ giọng riêng trong phan_bo.json["TR2013"], mẫu tạo lại từ giọng gốc bằng `long_tieng_tr.py` (cách sẵn có); người không tạo được mẫu → giọng riêng (dấu `du_phong`). Rise vốn đã nhái giọng gốc nên công tắc không đổi gì.
+- Chưa thử trên Windows / game thật.
