@@ -17,8 +17,9 @@ use regex::Regex;
 
 use super::cd_dinh_dang::{self as cd, TepPamt};
 use super::crimson_desert::CrimsonDesert;
-use super::{giong_vieneu as gv, phien_am, wem_giai_ma, wwise};
+use super::{clone_giong, giong_vieneu as gv, phien_am, wem_giai_ma, wwise};
 use crate::duong_dan;
+use crate::giong_nhan_vat;
 
 pub struct CauGiong {
     pub f: TepPamt,
@@ -260,6 +261,22 @@ fn la_nam(f: Option<f64>) -> bool {
     f.is_some_and(|f| f <= 160.0)
 }
 
+/// Xóa các câu đã đọc + .wem đã mã hóa của một người nói (đổi giọng mẫu → làm lại).
+fn xoa_da_doc(thu_muc_lv: &Path, phan: char, thu: &Path, cau: &[CauGiong]) {
+    let _ = std::fs::remove_dir_all(thu.join("wav"));
+    let Ok(rd) = std::fs::read_dir(thu_muc_lv.join(phan.to_string())) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with("_wem_") && n.ends_with("db") {
+            for c in cau {
+                let _ = std::fs::remove_file(e.path().join(format!("{}.wem", c.ten)));
+            }
+        }
+    }
+}
+
 impl CrimsonDesert {
     /// {người nói: [câu]} của phần 'A' (nhân vật có tên) hoặc 'B' (dân thường).
     pub fn ke_hoach_long_tieng(
@@ -377,6 +394,74 @@ impl CrimsonDesert {
         Ok(Some(mau))
     }
 
+    /// Giọng giả lập (công tắc chung): giọng mẫu 8 giây làm sạch từ các câu gốc của chính người nói,
+    /// thay cho giọng riêng đã gán. Đổi nguồn mẫu → xóa câu đã đọc để đọc lại. → false = không tạo được
+    /// (dùng giọng đã chọn như cũ).
+    fn dung_gia_lap(
+        &self,
+        thu_muc_lv: &Path,
+        phan: char,
+        thu: &Path,
+        cau: &[CauGiong],
+        vgm: &Path,
+    ) -> bool {
+        let (ghi, mau) = (thu.join("_giong_rieng.txt"), thu.join("mau.wav"));
+        let cu = std::fs::read_to_string(&ghi).ok();
+        // đã là giả lập, hoặc mẫu cũ cắt từ giọng gốc (chưa từng gán giọng riêng) → giữ, khỏi đọc lại
+        if mau.is_file()
+            && cu
+                .as_deref()
+                .is_none_or(|s| s.trim() == giong_nhan_vat::DAU_GIA_LAP)
+        {
+            let _ = std::fs::write(&ghi, giong_nhan_vat::DAU_GIA_LAP);
+            return true;
+        }
+        let tam = thu.join("mau_tam");
+        if std::fs::create_dir_all(&tam).is_err() {
+            return false;
+        }
+        let nhom_am = self.thu_muc_game.join("0006");
+        let giay: Vec<f64> = cau.iter().map(|c| c.giay).collect();
+        let giai = giong_nhan_vat::thu_tu_cau(&giay)
+            .into_iter()
+            .filter_map(|i| {
+                let (wem, ra) = (tam.join("x.wem"), tam.join("x.wav"));
+                let b = cd::doc_tep(&nhom_am, &cau[i].f).ok()?;
+                if std::fs::write(&wem, b).is_err() || !giai_ma_wem(vgm, &wem, &ra) {
+                    return None;
+                }
+                let (x, ts) = wwise::doc_wav(&std::fs::read(&ra).ok()?).ok()?;
+                Some(wwise::chuan_hoa(&x, ts, 0.0))
+            });
+        let kq = giong_nhan_vat::gom_mau(giai);
+        let _ = std::fs::remove_dir_all(&tam);
+        let Ok(y) = kq else { return false };
+        xoa_da_doc(thu_muc_lv, phan, thu, cau);
+        if wwise::ghi_wav16(&mau, &y, clone_giong::TAN_SO).is_err() {
+            let _ = std::fs::remove_file(&mau);
+            return false;
+        }
+        std::fs::write(&ghi, giong_nhan_vat::DAU_GIA_LAP).is_ok()
+    }
+
+    /// Người nói người dùng đã ghim giọng bằng tay (`_tay` trong phan_bo.json) – giả lập không đè.
+    fn ghim_tay(thu_muc_lv: &Path, phan: char) -> Vec<String> {
+        std::fs::read(thu_muc_lv.join("giong_rieng").join("phan_bo.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|j| {
+                Some(
+                    j.get("_tay")?
+                        .get(phan.to_string())?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
     /// Giọng người dùng tự ghi âm: `<lv>\giong_rieng\phan_bo.json` {"A": {giọng: file.wav}, "B": {...}}.
     /// Gán/đổi file → chép làm mau.wav, xóa câu đã đọc + .wem cũ để làm lại.
     fn dung_giong_rieng(thu_muc_lv: &Path, phan: char, g: &str, thu: &Path, cau: &[CauGiong]) {
@@ -386,20 +471,7 @@ impl CrimsonDesert {
             .ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             .and_then(|j| j.get(phan.to_string())?.get(g)?.as_str().map(String::from));
-        let xoa_cu = || {
-            let _ = std::fs::remove_dir_all(thu.join("wav"));
-            let Ok(rd) = std::fs::read_dir(thu_muc_lv.join(phan.to_string())) else {
-                return;
-            };
-            for e in rd.flatten() {
-                let n = e.file_name().to_string_lossy().into_owned();
-                if n.starts_with("_wem_") && n.ends_with("db") {
-                    for c in cau {
-                        let _ = std::fs::remove_file(e.path().join(format!("{}.wem", c.ten)));
-                    }
-                }
-            }
-        };
+        let xoa_cu = || xoa_da_doc(thu_muc_lv, phan, thu, cau);
         let ten = ten.map(|t| {
             if t.to_lowercase().ends_with(".wav") {
                 t
@@ -408,7 +480,9 @@ impl CrimsonDesert {
             }
         });
         let Some(ten) = ten.filter(|t| goc.join(t).is_file()) else {
-            if ghi.is_file() {
+            let gia_lap = std::fs::read_to_string(&ghi)
+                .is_ok_and(|s| s.trim() == giong_nhan_vat::DAU_GIA_LAP);
+            if ghi.is_file() && !gia_lap {
                 // người dùng bỏ gán giọng riêng → xóa mẫu + câu cũ để nhái lại giọng gốc
                 xoa_cu();
                 let _ = std::fs::remove_file(thu.join("mau.wav"));
@@ -656,6 +730,8 @@ impl CrimsonDesert {
         let _ = self.sua_gioi_tinh(phan, &nhom, thu_muc_lv, &vgm, dung, bao);
         let mut viec: Vec<gv::Nhom> = Vec::new();
         let mut thieu_mau = Vec::new();
+        let bat_gia_lap = giong_nhan_vat::gia_lap_game();
+        let tay = Self::ghim_tay(thu_muc_lv, phan);
         for (i, (g, ds)) in can.iter().enumerate() {
             bao(&format!(
                 "Bước 2/4: tạo giọng mẫu {}/{}: {g}",
@@ -664,7 +740,12 @@ impl CrimsonDesert {
             ));
             let thu = thu_muc_lv.join(phan.to_string()).join(g.as_str());
             std::fs::create_dir_all(&thu)?;
-            Self::dung_giong_rieng(thu_muc_lv, phan, g, &thu, &nhom[*g]);
+            let gia_lap = bat_gia_lap
+                && !tay.iter().any(|t| t == *g)
+                && self.dung_gia_lap(thu_muc_lv, phan, &thu, &nhom[*g], &vgm);
+            if !gia_lap {
+                Self::dung_giong_rieng(thu_muc_lv, phan, g, &thu, &nhom[*g]);
+            }
             let Some(mau) = self.tao_mau_nhom(&nhom[*g], &thu, &vgm)? else {
                 thieu_mau.push(g.to_string());
                 continue;

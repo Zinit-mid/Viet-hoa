@@ -381,7 +381,7 @@ impl TrangLongTieng {
                     serde_json::to_vec(&self.gan).unwrap_or_default(),
                 );
             }
-            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Mặc định app nhái chính giọng gốc của người đó.").small().weak());
+            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Mặc định app nhái chính giọng gốc của người đó; bật \"Giọng giả lập\" ở bước 4 thì giả lập giọng gốc cả cho người đã chọn giọng kho.").small().weak());
         });
 
         the(ui, "4. LỒNG TIẾNG VÀ CÀI", |ui| {
@@ -397,6 +397,7 @@ impl TrangLongTieng {
             ) {
                 self.tt.lock().unwrap().thong_bao = tb;
             }
+            crate::giong_nhan_vat::ve_cong_tac(ui);
             let am_db = self.am_db;
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(ui, "long_tieng", "Lồng tiếng", "Đang lồng", crate::kieu::CAM, !ban && co_viet) {

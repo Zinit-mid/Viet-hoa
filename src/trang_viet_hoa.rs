@@ -493,6 +493,7 @@ impl TrangVietHoa {
                 {
                     tt_am.lock().unwrap().thong_bao = tb;
                 }
+                crate::giong_nhan_vat::ve_cong_tac(ui);
                 ui.horizontal_wrapped(|ui| {
                     if crate::kieu::nut_tien_do(
                         ui,
@@ -763,6 +764,7 @@ impl TrangVietHoa {
             ) {
                 tt_am.lock().unwrap().thong_bao = tb;
             }
+            crate::giong_nhan_vat::ve_cong_tac(ui);
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(
                     ui,
