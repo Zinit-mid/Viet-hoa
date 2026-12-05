@@ -295,7 +295,7 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Nguyên nhân: `Preview::ve_cai_dat` (vẽ mỗi khung hình ở trang Video) gọi `Api::load()` để biết đã có thư viện video chưa → mỗi khung hình nạp rồi `FreeLibrary` libmpv-2.dll cùng các DLL phụ thuộc; khi gỡ DLL có lúc tự abort.
 - Sửa: `Api::co_san()` nạp một lần, nạp được thì giữ DLL suốt đời app (`mem::forget`), các lần sau chỉ đọc cờ. Đóng trình phát cũng không còn gỡ libmpv khỏi bộ nhớ.
 
-## v0.6.28 (giọng giả lập giống giọng gốc nhân vật – thuyết minh phim)
+## v0.6.29 (giọng giả lập giống giọng gốc nhân vật – thuyết minh phim)
 - Người dùng muốn mỗi nhân vật trong phim có giọng Việt giống giọng gốc (nam / nữ, âm sắc, độ cao). Không thêm mô hình mới: VieNeu v3 Turbo (Apache-2.0) đã nhân bản giọng từ `ref_audio` 3–8 giây (cùng đường với giọng trong kho).
 - Module mới `giong_nhan_vat.rs`: với mỗi nhãn người nói (AI chia hoặc tự chọn), `chon_doan` lấy các câu 1,2–12 giây không trùng thời gian với người khác (cách 0,1 s), bỏ 0,12 s hai đầu, ưu tiên câu dài, gom ~14 s / tối đa 6 câu; ffmpeg cắt ra mono 48 kHz, ghép rồi `clone_giong::chuan_bi` (lọc 70 Hz, bỏ lặng, chuẩn hóa, ≤ 8 s). Lưu `tm\giong_nhan_vat\<md5 nhãn>.wav` + `danh_sach.json`.
 - `thuyet_minh.rs`: `Tuy.giong_goc`; dòng của người có mẫu dùng khóa giọng `goc:<nhãn>` → bộ 3 mẫu cảm xúc giống nhau (`bo_tu_mau`, chữ ký = md5 mẫu nên đổi mẫu thì đọc lại). Bật cả "Tách giọng gốc" thì tách TRƯỚC và cắt mẫu từ `giong_goc.wav` (sạch nhạc; bước trộn dùng lại kết quả đã lưu); không tách thì cắt từ phim và bật `denoise` của VieNeu cho mẫu (`khu_on` trong viec.json).
