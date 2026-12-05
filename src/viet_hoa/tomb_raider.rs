@@ -1838,6 +1838,10 @@ impl TombRaider {
             .join("mau")
             .join(format!("{g}.{}.wav", self.ban_mau()))
     }
+    /// Thư mục các câu VieNeu đã đọc (để nghe thử âm lượng).
+    pub fn thu_muc_wav(&self) -> PathBuf {
+        self.thu_muc_giong().join("wav")
+    }
     fn thu_wav(&self, g: &str) -> PathBuf {
         self.thu_muc_giong()
             .join("wav")

@@ -71,6 +71,8 @@ pub struct TrangVietHoa {
     eng_mo_lai: bool,
     /// loại engine đã dò của từng thư mục game (tránh dò ổ đĩa mỗi khung hình)
     eng_loai: std::collections::HashMap<PathBuf, Option<&'static str>>,
+    /// dB thêm cho tiếng lồng game (Tomb Raider, Crimson Desert)
+    am_db: f64,
 }
 
 type TkTr = (
@@ -150,6 +152,7 @@ impl Default for TrangVietHoa {
             eng_font: true,
             eng_mo_lai: false,
             eng_loai: Default::default(),
+            am_db: crate::am_luong::doc(crate::am_luong::Loai::Game),
         }
     }
 }
@@ -470,6 +473,9 @@ impl TrangVietHoa {
             };
             ui.label(RichText::new(format!("{cach}\nTẮT GAME trước khi cài / gỡ. Trong game để ngôn ngữ English. Font game thiếu dấu > dùng \"không dấu\".")).small().weak());
         });
+        let mut am_db = self.am_db;
+        let tt_am = self.tt.clone();
+        let wav_tr = x.thu_muc_wav();
         if loai != LoaiTr::Shadow {
             the(ui, "LỒNG TIẾNG VIỆT (VieNeu)", |ui| {
                 let co = crate::viet_hoa::giong_vieneu::tim_vieneu().is_some();
@@ -481,6 +487,11 @@ impl TrangVietHoa {
                         )
                         .color(Color32::YELLOW),
                     );
+                }
+                if let Some(tb) =
+                    crate::am_luong::ve(ui, crate::am_luong::Loai::Game, &mut am_db, 4.0, &[wav_tr])
+                {
+                    tt_am.lock().unwrap().thong_bao = tb;
                 }
                 ui.horizontal_wrapped(|ui| {
                     if crate::kieu::nut_tien_do(
@@ -507,6 +518,7 @@ impl TrangVietHoa {
                 ui.label(RichText::new("Cần dịch chữ trước. Tắt game, đóng app VieNeu, laptop thì cắm sạc. Chạy lại = làm tiếp phần còn thiếu. Lồng xong bấm Cài Việt hóa để ghi giọng vào game.").small().weak());
             });
         }
+        self.am_db = am_db;
         drop(g);
 
         let gioi_han = self.gioi_han;
@@ -569,7 +581,7 @@ impl TrangVietHoa {
                         let kq = x
                             .long_tieng(
                                 thu,
-                                4.0,
+                                4.0 + am_db,
                                 &dung,
                                 &|s| bc.bao(s),
                                 &|a, b, s| {
@@ -730,6 +742,9 @@ impl TrangVietHoa {
             }
             ui.label(RichText::new("Tạo 2 file ở Desktop\\Mod_TangO_CrimsonDesert: AnToan (balo 732, kho/tủ 1440 – nên dùng) và TatCa (cả balo 1440 – sao lưu save trước). Tắt game > DMM: Import 1 file, bật, Mount Mods.").small().weak());
         });
+        let mut am_db = self.am_db;
+        let tt_am = self.tt.clone();
+        let lv_cd = crate::viet_hoa::tomb_raider::thu_muc_lam_viec(&cd.thu_muc_game);
         the(ui, "LỒNG TIẾNG VIỆT (VieNeu + Wwise)", |ui| {
             let co = crate::viet_hoa::giong_vieneu::tim_vieneu().is_some()
                 && crate::viet_hoa::wwise::tim_wwise_console().is_some();
@@ -738,6 +753,15 @@ impl TrangVietHoa {
                     RichText::new("Cần app VieNeu (bản GPU) và Wwise (WwiseConsole.exe) trên máy.")
                         .color(Color32::YELLOW),
                 );
+            }
+            if let Some(tb) = crate::am_luong::ve(
+                ui,
+                crate::am_luong::Loai::Game,
+                &mut am_db,
+                6.0,
+                &[lv_cd.join("A"), lv_cd.join("B")],
+            ) {
+                tt_am.lock().unwrap().thong_bao = tb;
             }
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(
@@ -773,6 +797,7 @@ impl TrangVietHoa {
             });
             ui.label(RichText::new("Cần dịch chữ trước (các đợt). Giọng mẫu lấy từ chính giọng gốc của từng người (hoặc giọng riêng trong giong_rieng\\phan_bo.json). Rất lâu và nặng (hàng chục GB): tắt game, đóng VieNeu, cắm sạc. Chạy lại = làm tiếp. Xong ra Desktop file LongTieng_*.zip > DMM Import, bật, Mount Mods.").small().weak());
         });
+        self.am_db = am_db;
         drop(g);
 
         let dot = self.cd_dot;
@@ -819,7 +844,7 @@ impl TrangVietHoa {
                     let ten = if phan == 'A' { "LongTieng_NhanVat.zip" } else { "LongTieng_DanThuong.zip" };
                     let zip = duong_dan::desktop().join(ten);
                     let kq = cd
-                        .long_tieng_phan(phan, &lv, &zip, 6.0, &dung, &|s| bc.bao(s), &|a, b, s| {
+                        .long_tieng_phan(phan, &lv, &zip, 6.0 + am_db, &dung, &|s| bc.bao(s), &|a, b, s| {
                             bc.tien_do(a, b, 0.0);
                             bc.bao(&format!("{s} ({a}/{b})"));
                         })

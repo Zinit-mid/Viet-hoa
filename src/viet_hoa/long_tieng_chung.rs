@@ -329,7 +329,7 @@ fn mau_tu_goc(game: &Path, cau: &[&Clip], ra: &Path, tam: &Path) -> Result<bool>
 }
 
 /// Mã hóa WAV về đúng định dạng / tần số / số kênh của file gốc.
-fn ma_hoa_lai(wav: &Path, c: &Clip, ra: &Path) -> bool {
+fn ma_hoa_lai(wav: &Path, c: &Clip, ra: &Path, tang_db: f64) -> bool {
     let duoi = c.rel.rsplit('.').next().unwrap_or("wav").to_lowercase();
     let codec: &[&str] = match duoi.as_str() {
         "ogg" => &["-c:a", "libvorbis", "-q:a", "5"],
@@ -343,19 +343,20 @@ fn ma_hoa_lai(wav: &Path, c: &Clip, ra: &Path) -> bool {
     }
     let tam = ra.with_extension(format!("{duoi}.tam.{duoi}"));
     let mut l = Command::new(ffmpeg_bin("ffmpeg.exe"));
-    an(&mut l)
-        .args(["-y", "-v", "error", "-i"])
-        .arg(wav)
-        .args([
-            "-ar",
-            &c.sr.to_string(),
-            "-ac",
-            &c.kenh.clamp(1, 2).to_string(),
-        ])
-        .args(codec)
-        .arg(&tam)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    an(&mut l).args(["-y", "-v", "error", "-i"]).arg(wav);
+    if let Some(f) = crate::am_luong::loc_ffmpeg(tang_db) {
+        l.args(["-af", &f]);
+    }
+    l.args([
+        "-ar",
+        &c.sr.to_string(),
+        "-ac",
+        &c.kenh.clamp(1, 2).to_string(),
+    ])
+    .args(codec)
+    .arg(&tam)
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
     let ok = l.status().is_ok_and(|s| s.success());
     ok && std::fs::rename(&tam, ra).is_ok()
 }
@@ -376,12 +377,15 @@ pub struct KetQua {
 }
 
 /// Lồng tiếng các clip đã có bản dịch. `gan`: người nói → file giọng trong kho giọng (không có → nhái giọng gốc).
-/// File mới ghi vào `<lv>\LongTieng\<đường dẫn tương đối>`. → None nếu bị dừng.
+/// File mới ghi vào `<lv>\LongTieng\<đường dẫn tương đối>`. `tang_db`: tăng/giảm âm lượng tiếng lồng
+/// (đổi mức thì mã hóa lại hết, không đọc lại). → None nếu bị dừng.
+#[allow(clippy::too_many_arguments)]
 pub fn long_tieng(
     game: &Path,
     lv: &Path,
     clips: &[Clip],
     gan: &HashMap<String, PathBuf>,
+    tang_db: f64,
     dung: &AtomicBool,
     bao: &dyn Fn(&str),
     tien_do: &(dyn Fn(usize, usize, &str) + Sync),
@@ -462,6 +466,13 @@ pub fn long_tieng(
     }
     bao("Bước 3/3: mã hóa lại đúng định dạng gốc...");
     let ra_dir = lv.join("LongTieng");
+    // âm lượng đổi so với lần trước → mã hóa lại mọi file (giọng đã đọc giữ nguyên)
+    let dau_am = lv.join("am_luong_da_dung.txt");
+    let muc_am = format!("{}", tang_db.round() as i64);
+    let doi_am = std::fs::read_to_string(&dau_am)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "0".into())
+        != muc_am;
     let mut viec_enc: Vec<(&Clip, PathBuf)> = Vec::new();
     for v in &viec {
         for d in &v.ds {
@@ -484,10 +495,11 @@ pub fn long_tieng(
                 }
                 let (c, wav) = &viec_enc[i];
                 let ra = ra_dir.join(&c.rel);
-                let moi = ra.is_file()
+                let moi = !doi_am
+                    && ra.is_file()
                     && ra.metadata().and_then(|m| m.modified()).ok()
                         >= wav.metadata().and_then(|m| m.modified()).ok();
-                if moi || ma_hoa_lai(wav, c, &ra) {
+                if moi || ma_hoa_lai(wav, c, &ra, tang_db) {
                     let n = xong.fetch_add(1, Ordering::Relaxed) + 1;
                     if n % 200 == 0 {
                         tien_do(n, viec_enc.len(), " (mã hóa)");
@@ -499,6 +511,7 @@ pub fn long_tieng(
     if dung.load(Ordering::Relaxed) {
         return Ok(None);
     }
+    let _ = std::fs::write(&dau_am, &muc_am);
     Ok(Some(KetQua {
         da_lam: xong.load(Ordering::Relaxed),
         nguoi: viec.len(),
@@ -686,6 +699,7 @@ mod test {
             &lv,
             &clips,
             &HashMap::new(),
+            3.0,
             &dung,
             &|s| println!("{s}"),
             &|a, b, s| println!("{a}/{b}{s}"),
