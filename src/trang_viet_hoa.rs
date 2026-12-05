@@ -1,5 +1,7 @@
 //! Trang "Việt hóa game": thư viện game + Dò file chữ (giống app cũ, gọn hơn).
 
+mod engine;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -62,6 +64,13 @@ pub struct TrangVietHoa {
     xuat_long: bool,
     /// cờ dừng hiện tại (cho thanh tiến trình toàn cục)
     dung_g: Arc<Mutex<Arc<AtomicBool>>>,
+    /// RPG Maker MV/MZ, Ren'Py
+    eng: Option<Arc<Mutex<Option<engine::GameEngine>>>>,
+    eng_tk: Option<engine::TkEng>,
+    eng_font: bool,
+    eng_mo_lai: bool,
+    /// loại engine đã dò của từng thư mục game (tránh dò ổ đĩa mỗi khung hình)
+    eng_loai: std::collections::HashMap<PathBuf, Option<&'static str>>,
 }
 
 type TkTr = (
@@ -136,6 +145,11 @@ impl Default for TrangVietHoa {
             xuat_chu: true,
             xuat_long: true,
             dung_g: Arc::new(Mutex::new(Arc::new(AtomicBool::new(false)))),
+            eng: None,
+            eng_tk: None,
+            eng_font: true,
+            eng_mo_lai: false,
+            eng_loai: Default::default(),
         }
     }
 }
@@ -933,6 +947,7 @@ impl TrangVietHoa {
         let mut mo: Option<usize> = None;
         let mut mo_cd: Option<usize> = None;
         let mut mo_tr: Option<usize> = None;
+        let mut mo_eng: Option<usize> = None;
         let mut tim_lai = false;
         let mut bo_tay: Option<PathBuf> = None;
         // Đã chọn game > thu gọn thư viện thành 1 dòng cho gọn
@@ -960,12 +975,14 @@ impl TrangVietHoa {
                 self.viec = None;
                 self.cd = None;
                 self.tr = None;
+                self.eng = None;
                 *self.tt.lock().unwrap() = TienTrinh::default();
                 return;
             }
         } else {
             the(ui, "THƯ VIỆN GAME", |ui| {
                 let games = self.games.as_ref().unwrap();
+                let eng_loai = &mut self.eng_loai;
                 egui::Grid::new("game")
                     .striped(true)
                     .num_columns(4)
@@ -982,6 +999,13 @@ impl TrangVietHoa {
                             ui.label(RichText::new(nguon).weak());
                             let la_cd = g.loai() == LoaiGame::CrimsonDesert;
                             let la_tr = loai_tr(g.loai());
+                            let la_eng = if la_cd || la_tr.is_some() {
+                                None
+                            } else {
+                                *eng_loai
+                                    .entry(g.thu_muc.clone())
+                                    .or_insert_with(|| engine::loai_engine(&g.thu_muc))
+                            };
                             let rieng: Option<&str> = None;
                             ui.horizontal(|ui| {
                                 let chon = self.chon == Some(i);
@@ -1008,6 +1032,18 @@ impl TrangVietHoa {
                                         .clicked()
                                     {
                                         mo_cd = Some(i);
+                                    }
+                                } else if let Some(ten) = la_eng {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(format!("Việt hóa {ten}")).strong(),
+                                            )
+                                            .selected(chon),
+                                        )
+                                        .clicked()
+                                    {
+                                        mo_eng = Some(i);
                                     }
                                 } else if ui
                                     .add(egui::Button::new("Dò file chữ").selected(chon))
@@ -1058,24 +1094,40 @@ impl TrangVietHoa {
             self.viec = None;
             self.cd = None;
             self.tr = None;
+            self.eng = None;
+            self.eng_loai.clear();
             return;
         }
         if let Some(i) = mo_cd {
             if !self.dang_ban() {
                 self.tr = None;
+                self.eng = None;
                 self.mo_cd(i);
             }
         }
         if let Some(i) = mo_tr {
             if !self.dang_ban() {
                 self.cd = None;
+                self.eng = None;
                 self.mo_tr(i);
+            }
+        }
+        if let Some(i) = mo_eng {
+            if !self.dang_ban() {
+                self.mo_eng(i, false);
+            }
+        }
+        if let Some(i) = self.chon.filter(|_| self.eng_mo_lai) {
+            self.eng_mo_lai = false;
+            if !self.dang_ban() {
+                self.mo_eng(i, true);
             }
         }
         if let Some(i) = mo {
             if !self.dang_ban() {
                 self.cd = None;
                 self.tr = None;
+                self.eng = None;
                 let g = &self.games.as_ref().unwrap()[i];
                 self.chon = Some(i);
                 let mut v = ViecFile::moi(&g.thu_muc, &g.ten);
@@ -1101,6 +1153,10 @@ impl TrangVietHoa {
         }
         if self.tr.is_some() {
             self.ve_tr(ui);
+            return;
+        }
+        if self.eng.is_some() {
+            self.ve_eng(ui);
             return;
         }
         let (Some(i), Some(viec)) = (self.chon, self.viec.clone()) else {
