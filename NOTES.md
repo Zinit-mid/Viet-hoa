@@ -285,3 +285,7 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Phim (thuyết minh): `Tuy.tang_db`; `loc_tron` chỉ tăng nhánh giọng thuyết minh (nhánh sidechain giữ nguyên nên mức hạ tiếng gốc không đổi) rồi `alimiter` cả bản trộn; file `_thuyetminh_giong.m4a` cũng được tăng. "Chỉ làm thử 10 dòng đầu" dùng cùng mức. Các câu đã đọc có trong bộ nhớ nên làm lại chỉ trộn lại.
 - Đã thử trong sandbox Linux: `cargo check` / `clippy` cho Windows sạch (không cảnh báo mới), 3 test `am_luong` chạy trong crate tạm, hai bộ lọc trộn (cách cũ + tách giọng) chạy thật bằng ffmpeg; sóng sin gần 0 dBFS + 12 dB: không alimiter 76.000 mẫu bị cắt, có alimiter đỉnh −0,4 dB.
 - Chưa thử trên Windows: kéo thanh trượt, nút Nghe thử (phát qua MCI), lồng thật TR / CD / game chung và tạo thuyết minh với mức ≠ 0.
+
+## v0.6.27 (sửa thiếu script khi exe nằm trong thư mục có mã nguồn)
+- Người dùng: chia người nói báo "thiếu D:\Việt hóa\scripts\gioi_tinh_giong.py – chỉ dùng cao độ". Nguyên nhân: `D:\Việt hóa` là bản checkout mã nguồn cũ (có `Cargo.toml`), nên `goc()` coi đó là chạy từ mã nguồn và `chep_script_nhung` bỏ qua, không chép script nhúng ra `scripts\`. Bản tự cập nhật vì vậy thiếu `gioi_tinh_giong.py`, `tach_giong.py` và giữ script cũ.
+- Sửa: chỉ bỏ qua khi exe nằm trong thư mục `target\` (do cargo build) **và** có `Cargo.toml`; còn lại luôn chép (ghi đè file khác nội dung).
