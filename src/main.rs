@@ -36,6 +36,7 @@ mod trang_phu_de_phim;
 mod trang_sao_luu;
 mod trang_sua_dich;
 mod trang_tu_dong;
+mod trang_unity;
 mod trang_viet_hoa;
 mod tu_dong;
 mod video_preview;

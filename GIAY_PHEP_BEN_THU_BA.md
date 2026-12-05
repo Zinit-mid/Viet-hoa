@@ -10,7 +10,10 @@ Các phần dưới đây được chuyển / dựa theo mã nguồn mở. Thôn
 | `cd_giong::gioi_theo_ten` (mã giới tính trong tên giọng dân thường nhm/nhw/…) | [hzeemr/crimsonforge](https://github.com/hzeemr/crimsonforge) `core/audio_index.py` – Copyright (c) 2026 hzeem | MIT |
 | `crimson_desert::so_danh_muc` (so danh mục chữ cũ / mới khi game cập nhật) | [user18956325/crimson-desert-localization-builder-public](https://github.com/user18956325/crimson-desert-localization-builder-public) @ 64c1577 – Copyright (c) 2026 Zero_hacker | MIT |
 | `scripts/tach_giong.py` (cách chạy mô hình MDX-Net: STFT, chia đoạn, chồng 25 %, bù) | [nomadkaraoke/python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) @ 3f93d6c – Copyright (c) 2023 karaokenerds | MIT |
+| `viet_hoa::unity::ma_hoa` / `doc_dong` (đọc / ghi dòng `gốc=dịch` theo `TextHelper` của XUnity) | [bbepis/XUnity.AutoTranslator](https://github.com/bbepis/XUnity.AutoTranslator) @ bf294dc – Copyright (c) 2018 Bepis | MIT |
 | Mô hình `UVR-MDX-NET-Voc_FT.onnx` (tải khi dùng, không nằm trong app) | [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo) (Ultimate Vocal Remover) | theo kho mô hình UVR |
+
+Gói tải về khi người dùng bấm Cài trong trang Game Unity (không nhúng vào app, tải từ GitHub chính chủ, kiểm SHA-256): BepInEx 5.4.23.6 / 6.0.0-pre.2 ([BepInEx/BepInEx](https://github.com/BepInEx/BepInEx), LGPL-2.1, chép nguyên bản không sửa) và XUnity.AutoTranslator 5.6.3.1 (MIT).
 
 ## Văn bản giấy phép MIT (áp dụng cho từng bản quyền ở trên)
 
