@@ -171,6 +171,25 @@ impl Api {
         Self::load_path(&runtime_path()?)
     }
 
+    /// Thư viện video đã có chưa. Trang Video hỏi mỗi khung hình: trước đây mỗi lần hỏi là
+    /// nạp rồi gỡ libmpv-2.dll (cùng hàng chục DLL phụ thuộc) → có lúc DLL tự abort khi gỡ,
+    /// app văng ngay khi bấm vào Video. Nạp được một lần thì giữ DLL trong bộ nhớ, không gỡ nữa.
+    fn co_san() -> bool {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static CO: AtomicBool = AtomicBool::new(false);
+        if CO.load(Ordering::Relaxed) {
+            return true;
+        }
+        match Self::load() {
+            Ok(api) => {
+                std::mem::forget(api); // giữ DLL nạp suốt đời app
+                CO.store(true, Ordering::Relaxed);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     fn load_path(path: &Path) -> anyhow::Result<Self> {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -1700,7 +1719,7 @@ impl Preview {
             match Player::new() {
                 Ok(p) => self.player = Some(p),
                 Err(e) => {
-                    if Api::load().is_err() {
+                    if !Api::co_san() {
                         self.mo_sau = Some(i);
                         self.bat_dau_cai();
                         self.error =
@@ -1930,8 +1949,7 @@ impl Preview {
     pub fn ve_cai_dat(&mut self, ui: &mut egui::Ui) {
         if self.runtime_job.is_some() {
             ui.label("Đang tải và cài thư viện video (chỉ lần đầu)…");
-        } else if Api::load().is_err()
-            && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
+        } else if !Api::co_san() && ui.button("Tải thư viện video (chỉ cần một lần)").clicked()
         {
             self.bat_dau_cai();
         }
