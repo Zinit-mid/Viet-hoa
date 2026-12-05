@@ -34,3 +34,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Ren'Py / RPG Maker (v0.6.25)
+- Không chép mã. Chỉ đọc mã Ren'Py (MIT, renpy/renpy) để làm đúng định dạng `translate` / `strings` và lệnh dòng lệnh; script trích chữ chạy bằng engine có sẵn trong game người dùng.
+- Font Be Vietnam Pro (SIL OFL 1.1) chép vào game khi cài, kèm `OFL_BeVietnamPro.txt`.
