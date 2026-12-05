@@ -245,3 +245,16 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
   - Cách cắt: giữ nguyên codec → `-ss/-t` trước `-i`, ghép bằng ffconcat `inpoint/outpoint` (nhanh, lệch theo khung khóa, có ghi chú trên trang). Nén lại (H.264/H.265) mà có cắt → ghép bằng bộ lọc concat để cắt đúng khung (các video phải cùng kích thước, khác thì bật "Chuẩn hóa"). Lỗi thì xóa file ra dở.
 - Đã thử trong sandbox bằng FFmpeg thật đúng các lệnh app dựng: cắt copy 5 s → 6,3 s (khung khóa), cắt nén lại 5,000 s; ghép copy 2 đoạn ~14,1 s; ghép bộ lọc 14,0 s; chuẩn hóa 640x360 + 1280x720 → 1920x1080 9,0 s. Test `doc_moc` / `ghi_moc` / `Doan::kiem`.
 - Chưa thử trên Windows: bấm nút, hộp thoại chọn file / thư mục, nút "Lấy mốc" với trình phát mpv thật, NVENC.
+
+## v0.6.23 (sao lưu / chuyển máy)
+- Người dùng muốn lưu kết quả Việt hóa đã làm để sang máy khác chỉ cần cài vào game, không chạy lại từ đầu. Thẻ mới **SAO LƯU VIỆT HÓA** trong Cài đặt (menu Việt hóa → "Sao lưu / chuyển máy" cũng tới đây). Lõi `viet_hoa/sao_luu.rs` (không gọi API Windows, có test), giao diện `trang_sao_luu.rs`.
+- **Xuất gói sao lưu...** → một file .zip, chọn mục (hiện số file + dung lượng từng mục):
+  - Bản dịch: `du_lieu\viet_hoa_game\**` (bộ nhớ dịch, mục lục, `cau_hinh.json` game thêm tay, `do_file\*`) + `kho_kien_thuc.json`, `phien_am.json`. Bỏ `do_file\*\sao_luu\` và `da_ghi.json` (bản gốc / trạng thái cài của máy cũ). Không mang mã API.
+  - Giọng riêng: `kho_giong()` (`giong_rieng`, `phan_bo.json`).
+  - Lồng tiếng đã xong: Desktop `LongTieng_*.zip` (CD/DMM), `DichGame_LongTieng\RotTR|TR2013\mp3` + `ban_mau.txt`, `Chung\*\LongTieng`.
+  - (tắt sẵn) File lồng dở CD `A|B\_wem*` để lồng tiếp – rất nặng.
+  - json/txt nén deflate, âm thanh / zip để nguyên (stored), file ≥4 GB dùng zip64. Kê khai `sao_luu.json`: bản app, mục, số file, md5 `0020\0.pamt` của Crimson Desert.
+- **Nhập gói sao lưu...**: đọc kê khai, cảnh báo nếu gói từ app mới hơn hoặc Crimson Desert khác bản (bản dịch vẫn dùng được vì tra theo câu tiếng Anh; câu mới hiện ở số "còn"), bấm "Nhập vào máy này". File giống hệt bỏ qua; file khác thì giữ bản cũ thành `*.truoc_nhap`. Lồng tiếng / giọng riêng ghi vào `DichGame_LongTieng` đang có, chưa có thì ổ game CD/TR, không có game thì ổ Windows. Gói DMM ra Desktop.
+- `do_file\<tên>_<md5 đường dẫn game>`: md5 đổi khi game nằm chỗ khác → thư mục nhập mang dấu `.tu_may_khac`; `thu_muc_viec` tự đổi tên đúng một thư mục cùng tên game có dấu đó.
+- Đã thử: test `xuat_nhap_chuyen_may`, `dung_thi_xoa_file_do`, `khong_phai_goi_sao_luu` (chạy trên Linux với zip 9.8.2 thật); clippy cho Windows không thêm cảnh báo.
+- Chưa thử trên Windows: bấm nút, hộp thoại lưu / chọn file, gói lồng tiếng hàng chục GB, nhập rồi Cài vào game thật.

@@ -64,6 +64,11 @@ impl Muc {
                 ("Sửa bản dịch", Trang::SuaDich, None),
                 ("Bản đồ Crimson Desert", Trang::BanDo, None),
                 ("Bộ chữ tiếng Việt", Trang::BoChu, None),
+                (
+                    "Sao lưu / chuyển máy",
+                    Trang::CaiDat,
+                    Some("SAO LƯU VIỆT HÓA"),
+                ),
             ],
             Muc::LongTieng => &[
                 ("Lồng tiếng game", Trang::LongTieng, None),
@@ -84,6 +89,7 @@ impl Muc {
                 ("Cập nhật", Trang::CaiDat, Some("CẬP NHẬT")),
                 ("Mã API", Trang::CaiDat, Some("MÃ API")),
                 ("Thư mục", Trang::CaiDat, Some("THƯ MỤC")),
+                ("Sao lưu Việt hóa", Trang::CaiDat, Some("SAO LƯU VIỆT HÓA")),
                 ("Công cụ đi kèm", Trang::CaiDat, Some("CÔNG CỤ ĐI KÈM")),
                 ("Giao diện", Trang::CaiDat, Some("GIAO DIỆN")),
                 ("AI local", Trang::AiLocal, None),
@@ -138,6 +144,7 @@ pub struct App {
     cap_nhat: crate::cap_nhat::CapNhat,
     long_tieng: crate::trang_long_tieng::TrangLongTieng,
     giong_mau: crate::trang_giong_mau::TrangGiongMau,
+    sao_luu: crate::trang_sao_luu::TrangSaoLuu,
 }
 
 const XANH: Color32 = Color32::from_rgb(64, 160, 255);
@@ -187,6 +194,7 @@ impl App {
             },
             long_tieng: Default::default(),
             giong_mau: Default::default(),
+            sao_luu: Default::default(),
         };
         app.giong_mau.dang_ky_tt();
         app.viet_hoa.dang_ky_tt();
@@ -1121,6 +1129,8 @@ impl App {
                 ui.label(RichText::new(b).small().weak());
             }
         });
+
+        the(ui, "SAO LƯU VIỆT HÓA", |ui| self.sao_luu.ve(ui));
 
         the(ui, "CÔNG CỤ ĐI KÈM", |ui| {
             let cc = duong_dan::cong_cu();

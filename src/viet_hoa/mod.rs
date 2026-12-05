@@ -11,6 +11,7 @@ pub mod giong_vieneu;
 pub mod long_tieng_chung;
 pub mod mul;
 pub mod phien_am;
+pub mod sao_luu;
 pub mod tiger;
 pub mod tim_game;
 pub mod tomb_raider;
