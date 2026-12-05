@@ -32,10 +32,16 @@ const SCRIPTS: [(&str, &str); 9] = [
 ];
 
 /// Bản chạy độc lập (exe chép sang máy khác): chép các script nhúng trong exe ra `scripts\` cạnh exe.
-/// Khi chạy từ mã nguồn (có Cargo.toml) thì dùng thẳng thư mục scripts của dự án.
+/// Chỉ bỏ qua khi exe do cargo build (nằm trong `target\`) trong thư mục mã nguồn: khi đó
+/// dùng thẳng thư mục scripts của dự án. Exe phát hành đặt trong thư mục có mã nguồn cũ
+/// (vd D:\Việt hóa có Cargo.toml) vẫn phải chép, nếu không script mới sẽ thiếu.
 pub fn chep_script_nhung() {
     let g = goc();
-    if g.join("Cargo.toml").exists() {
+    let exe_cargo = std::env::current_exe().is_ok_and(|e| {
+        e.components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("target"))
+    });
+    if exe_cargo && g.join("Cargo.toml").exists() {
         return;
     }
     let d = g.join("scripts");
