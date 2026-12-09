@@ -1,6 +1,6 @@
 [package]
 name = "viet_hoa"
-version = "0.6.29"
+version = "0.6.30"
 edition = "2021"
 description = "Việt Hóa – dịch màn hình game, Việt hóa, lồng tiếng, phụ đề phim"
 

@@ -530,8 +530,35 @@ fn dam_bao_ma_finetune(bao: &dyn Fn(&str)) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Đảm bảo Python của VieNeu có các gói cần cho train LoRA (peft, accelerate, pyarrow)
-/// mà không đụng phiên bản torch/vieneu đang chạy (ràng buộc qua `pip freeze`).
+fn tim_uv(vn: &gv::Vieneu) -> Option<PathBuf> {
+    // 1. uv nằm trong thư mục app VieNeu (%LOCALAPPDATA%\com.vieneu.app\...)
+    if let Some(p) = vn.python.ancestors().nth(3) {
+        for cand in [
+            p.join("uv.exe"),
+            p.join("bin").join("uv.exe"),
+            p.join("tools").join("uv.exe"),
+        ] {
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    // 2. uv trong PATH
+    if let Ok(st) = an(&mut Command::new("uv"))
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        if st.success() {
+            return Some(PathBuf::from("uv"));
+        }
+    }
+    None
+}
+
+/// Đảm bảo Python của VieNeu có các gói cần cho train LoRA (peft, accelerate, safetensors, pyarrow).
+/// Hỗ trợ cả venv tạo bởi `uv` (không có sẵn pip) lẫn venv thường.
 fn dam_bao_goi_finetune(vn: &gv::Vieneu, bao: &dyn Fn(&str)) -> Result<()> {
     let kt = an(&mut Command::new(&vn.python))
         .args(["-I", "-c", "import peft, accelerate, safetensors, pyarrow"])
@@ -542,29 +569,59 @@ fn dam_bao_goi_finetune(vn: &gv::Vieneu, bao: &dyn Fn(&str)) -> Result<()> {
         return Ok(());
     }
     bao("Đang cài thư viện train LoRA (peft, accelerate, pyarrow) vào VieNeu...");
-    let freeze = an(&mut Command::new(&vn.python))
-        .args(["-m", "pip", "freeze", "--disable-pip-version-check"])
-        .output()?;
-    let tam = duong_dan::du_lieu().join("tam");
-    fs::create_dir_all(&tam)?;
-    let tep_c = tam.join("vieneu_freeze.txt");
-    fs::write(&tep_c, &freeze.stdout)?;
-    let st = an(&mut Command::new(&vn.python))
+    let goi = ["peft>=0.13", "accelerate", "safetensors", "pyarrow"];
+
+    // Cách 1: dùng `uv pip install` nếu có uv (chuẩn với venv của app VieNeu)
+    if let Some(uv) = tim_uv(vn) {
+        let out = an(&mut Command::new(&uv))
+            .args(["pip", "install", "--python"])
+            .arg(&vn.python)
+            .args(goi)
+            .output();
+        if let Ok(o) = out {
+            if o.status.success() {
+                return Ok(());
+            }
+        }
+    }
+
+    // Cách 2: dùng `python -m pip` (nếu venv chưa có pip thì gọi ensurepip trước)
+    let co_pip = an(&mut Command::new(&vn.python))
+        .args(["-m", "pip", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !co_pip {
+        bao("Venv VieNeu chưa có pip, đang bật ensurepip...");
+        let _ = an(&mut Command::new(&vn.python))
+            .args(["-m", "ensurepip", "--upgrade"])
+            .output();
+    }
+
+    let out = an(&mut Command::new(&vn.python))
         .args([
             "-m",
             "pip",
             "install",
             "--disable-pip-version-check",
-            "-c",
-            &tep_c.to_string_lossy(),
-            "peft>=0.13",
-            "accelerate",
-            "safetensors",
-            "pyarrow",
+            "--upgrade-strategy",
+            "only-if-needed",
         ])
-        .status()?;
-    if !st.success() {
-        bail!("không cài được peft/accelerate/pyarrow vào Python của VieNeu");
+        .args(goi)
+        .output()?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let cuoi: Vec<&str> = err
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .rev()
+            .take(4)
+            .collect();
+        bail!(
+            "không cài được peft/accelerate/pyarrow vào Python của VieNeu:\n{}",
+            cuoi.into_iter().rev().collect::<Vec<_>>().join("\n")
+        );
     }
     Ok(())
 }
