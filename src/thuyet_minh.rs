@@ -382,14 +382,27 @@ pub fn thuyet_minh(
     let n = dl.len();
     let mut da_doc = 0usize;
     for (g, chi_so) in &nhom {
-        let (tu_kho, preset) = match g.strip_prefix("kho:") {
-            Some(f) => (Some(f.to_string()), t.giong.clone()),
-            None => (None, g.clone()),
-        };
-        let (bo_dir, giong_id) = if let Some(f) = &tu_kho {
+        let mut backbone: Option<PathBuf> = None;
+        let (tu_kho, preset, bo_dir, giong_id) = if let Some(id) = g.strip_prefix("train:") {
+            let merged = crate::viet_hoa::train_giong::thu_muc_merged(id);
+            if !merged.join("voices_v3_turbo.json").is_file() {
+                bail!("không thấy giọng đã train '{id}' (chưa train xong hoặc đã bị xóa)");
+            }
+            let ten = crate::viet_hoa::train_giong::doc_thong_tin(id)
+                .map(|x| x.ten)
+                .unwrap_or_else(|| id.to_string());
+            backbone = Some(merged);
+            (None, ten, None, format!("train:{id}"))
+        } else if let Some(f) = g.strip_prefix("kho:") {
             let (d, sig) = bo_tu_kho(f)?;
-            (Some(d), format!("kho:{f}#{sig}"))
+            (
+                Some(f.to_string()),
+                t.giong.clone(),
+                Some(d),
+                format!("kho:{f}#{sig}"),
+            )
         } else {
+            let preset = g.clone();
             if t.theo_cam_xuc && !co_bo(&preset) {
                 bao(&format!(
                     "Tạo bộ giọng cảm xúc cho {preset} (lần đầu, ~1 phút)..."
@@ -398,10 +411,8 @@ pub fn thuyet_minh(
                     return Ok(None);
                 }
             }
-            (
-                t.theo_cam_xuc.then(|| thu_muc_giong(&preset)),
-                preset.clone(),
-            )
+            let b = t.theo_cam_xuc.then(|| thu_muc_giong(&preset));
+            (None, preset.clone(), b, preset)
         };
         let mut ds = Vec::new();
         for &i in chi_so {
@@ -417,11 +428,15 @@ pub fn thuyet_minh(
         let viec = json!({
             "che_do": "doc", "giong": preset, "ra": wav_dir.to_string_lossy(), "ds": ds,
             "bo": bo_dir.map(|d| d.to_string_lossy().into_owned()),
+            "backbone": backbone.as_ref().map(|d| d.to_string_lossy().into_owned()),
             "nhan_nha": t.nhan_nha, "cuong_do": t.cuong_do, "toi_da": TOI_DA_NEN,
         });
-        let ten_hien = match &tu_kho {
-            Some(f) => format!("{f} (giọng của bạn)"),
-            None => preset.clone(),
+        let ten_hien = if backbone.is_some() {
+            format!("{preset} (giọng đã train)")
+        } else if let Some(f) = &tu_kho {
+            format!("{f} (giọng của bạn)")
+        } else {
+            preset.clone()
         };
         bao(&format!(
             "VieNeu đang đọc {} dòng bằng giọng {ten_hien}...",

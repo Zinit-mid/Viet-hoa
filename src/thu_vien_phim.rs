@@ -34,6 +34,8 @@ struct DuLieu {
     /// thư mục người dùng thêm vào thư viện (ngoài Video / Nhạc của Windows)
     thu_muc: Vec<PathBuf>,
     ds_phat: Vec<DanhSach>,
+    /// file người dùng bấm ✕ để không hiện trong Thư viện video / nhạc nữa (file trên ổ đĩa giữ nguyên)
+    an: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -58,6 +60,8 @@ enum Lenh {
     ThemVaoDs(usize, PathBuf),
     BoKhoiGanDay(PathBuf),
     BoKhoiDs(usize, usize),
+    /// ẩn khỏi Thư viện video / nhạc (và bỏ khỏi gần đây)
+    AnKhoiThuVien(PathBuf),
 }
 
 pub struct ThuVien {
@@ -400,7 +404,18 @@ impl ThuVien {
         match self.muc {
             Muc::TrangChu => {
                 ui.heading("Trang chủ");
-                ui.label(RichText::new("Phương tiện gần đây").strong());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Phương tiện gần đây").strong());
+                    if !self.dl.gan_day.is_empty()
+                        && ui
+                            .small_button("Xóa hết gần đây")
+                            .on_hover_text("Chỉ xóa danh sách gần đây, file trên ổ đĩa giữ nguyên")
+                            .clicked()
+                    {
+                        self.dl.gan_day.clear();
+                        self.luu();
+                    }
+                });
                 let ds: Vec<PathBuf> = self
                     .dl
                     .gan_day
@@ -423,7 +438,7 @@ impl ThuVien {
                 let ds: Vec<PathBuf> = self
                     .video
                     .iter()
-                    .filter(|p| khop(p, &self.tim))
+                    .filter(|p| khop(p, &self.tim) && !self.dl.an.contains(p))
                     .cloned()
                     .collect();
                 self.luoi(ui, &ds, &mut lenh, false);
@@ -433,7 +448,7 @@ impl ThuVien {
                 let ds: Vec<PathBuf> = self
                     .nhac
                     .iter()
-                    .filter(|p| khop(p, &self.tim))
+                    .filter(|p| khop(p, &self.tim) && !self.dl.an.contains(p))
                     .cloned()
                     .collect();
                 if !ds.is_empty() && ui.button("▶ Phát tất cả").clicked() {
@@ -456,6 +471,13 @@ impl ThuVien {
                 }
                 Lenh::BoKhoiGanDay(p) => {
                     self.dl.gan_day.retain(|x| *x != p);
+                    self.luu();
+                }
+                Lenh::AnKhoiThuVien(p) => {
+                    self.dl.gan_day.retain(|x| *x != p);
+                    if !self.dl.an.contains(&p) {
+                        self.dl.an.push(p);
+                    }
                     self.luu();
                 }
                 Lenh::BoKhoiDs(d, i) => {
@@ -488,6 +510,15 @@ impl ThuVien {
             if self.quet.is_some() {
                 ui.spinner();
                 ui.label("Đang tìm phim...");
+            }
+            if !self.dl.an.is_empty()
+                && ui
+                    .button(format!("Hiện lại {} file đã ẩn", self.dl.an.len()))
+                    .on_hover_text("Cho tất cả file đã bấm ✕ hiện lại trong thư viện")
+                    .clicked()
+            {
+                self.dl.an.clear();
+                self.luu();
             }
         });
         let mut bo = None;
@@ -553,6 +584,10 @@ impl ThuVien {
                 lenh.push(Lenh::BoKhoiGanDay(p.clone()));
                 ui.close_menu();
             }
+            if ui.button("Ẩn khỏi thư viện").clicked() {
+                lenh.push(Lenh::AnKhoiThuVien(p.clone()));
+                ui.close_menu();
+            }
         });
     }
 
@@ -611,14 +646,54 @@ impl ThuVien {
                                     Color32::WHITE,
                                 );
                             }
+                            // nút ✕ góc trên phải (chỉ hiện khi rê chuột vào ô); tạo sau ô nên nằm trên, bấm không phát phim
+                            let mut bo = false;
+                            if ui.rect_contains_pointer(rect) {
+                                let o = egui::Rect::from_center_size(
+                                    rect.right_top() + Vec2::new(-16.0, 16.0),
+                                    Vec2::splat(24.0),
+                                );
+                                let rn = ui
+                                    .interact(o, ui.id().with(("an_phim", i)), egui::Sense::click())
+                                    .on_hover_text(if gan_day {
+                                        "Bỏ khỏi gần đây"
+                                    } else {
+                                        "Ẩn khỏi thư viện (file trên ổ đĩa vẫn giữ nguyên)"
+                                    });
+                                let ve = ui.painter();
+                                ve.circle_filled(
+                                    o.center(),
+                                    12.0,
+                                    if rn.hovered() {
+                                        Color32::from_rgb(200, 60, 60)
+                                    } else {
+                                        Color32::from_black_alpha(180)
+                                    },
+                                );
+                                ve.text(
+                                    o.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    '\u{E711}',
+                                    egui::FontId::new(11.0, kieu::bieu_tuong_ho()),
+                                    Color32::WHITE,
+                                );
+                                bo = rn.clicked();
+                            }
                             ui.add(egui::Label::new(RichText::new(ten(p)).size(13.0)).truncate())
                                 .on_hover_text(p.display().to_string());
-                            r
+                            (r, bo)
                         })
                         .inner
                     })
                     .inner;
-                if r.clicked() {
+                let (r, bo) = r;
+                if bo {
+                    lenh.push(if gan_day {
+                        Lenh::BoKhoiGanDay(p.clone())
+                    } else {
+                        Lenh::AnKhoiThuVien(p.clone())
+                    });
+                } else if r.clicked() {
                     lenh.push(Lenh::Phat(ds.to_vec(), i));
                 }
                 self.menu(&r, ds, i, lenh, gan_day);
@@ -659,9 +734,21 @@ impl ThuVien {
                     lenh.push(Lenh::Phat(ds.to_vec(), i));
                 }
                 self.menu(&r, ds, i, lenh, false);
-                if let Some(d) = trong_ds {
-                    if nut_bt(ui, '\u{E74D}', 13.0, "Bỏ khỏi danh sách") {
-                        lenh.push(Lenh::BoKhoiDs(d, i));
+                match trong_ds {
+                    Some(d) => {
+                        if nut_bt(ui, '\u{E74D}', 13.0, "Bỏ khỏi danh sách") {
+                            lenh.push(Lenh::BoKhoiDs(d, i));
+                        }
+                    }
+                    None => {
+                        if nut_bt(
+                            ui,
+                            '\u{E711}',
+                            13.0,
+                            "Ẩn khỏi thư viện (file trên ổ đĩa vẫn giữ nguyên)",
+                        ) {
+                            lenh.push(Lenh::AnKhoiThuVien(p.clone()));
+                        }
                     }
                 }
             });
@@ -786,7 +873,12 @@ impl ThuVien {
                 lenh.push(Lenh::ThemHangCho(ds.clone()));
             }
             if ui.button("Thêm file...").clicked() {
-                if let Some(moi) = rfd::FileDialog::new().pick_files() {
+                let mut duoi: Vec<&str> = DUOI_VIDEO.to_vec();
+                duoi.extend(DUOI_NHAC);
+                if let Some(moi) = rfd::FileDialog::new()
+                    .add_filter("Phim và nhạc", &duoi)
+                    .pick_files()
+                {
                     self.dl.ds_phat[i].muc.extend(moi);
                     self.luu();
                 }
@@ -931,7 +1023,7 @@ impl ThuVien {
             if ui
                 .add_enabled(
                     dang_mo,
-                    egui::Slider::new(&mut vol, 0.0..=150.0).show_value(false),
+                    egui::Slider::new(&mut vol, 0.0..=200.0).show_value(false),
                 )
                 .changed()
             {

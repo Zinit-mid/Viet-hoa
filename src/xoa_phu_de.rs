@@ -467,7 +467,11 @@ pub fn xoa(
     let ra = ten_ra(phim);
     let _ = std::fs::remove_file(&ra);
     // công cụ chỉ nhận một số đuôi file (.ts, .m2ts… bị từ chối) → đóng gói lại sang .mkv (không nén lại)
-    let tam = thu_muc().join("tam_vao.mkv");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let tam = thu_muc().join(format!("tam_vao_{ts}.mkv"));
     let _ = std::fs::remove_file(&tam);
     let vao = if duoi_nhan_duoc(phim) {
         phim.to_path_buf()

@@ -28,6 +28,11 @@ pub struct Ocr {
 
 impl Ocr {
     pub fn moi() -> Result<Self> {
+        unsafe {
+            let _ = windows::Win32::System::WinRT::RoInitialize(
+                windows::Win32::System::WinRT::RO_INIT_MULTITHREADED,
+            );
+        }
         let ngon_ngu = Language::CreateLanguage(&HSTRING::from("en-US"))?;
         let may = OcrEngine::TryCreateFromLanguage(&ngon_ngu)
             .map_err(|_| anyhow!("Chưa cài gói OCR tiếng Anh (Language.OCR~~~en-US)"))?;

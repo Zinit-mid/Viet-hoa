@@ -18,6 +18,7 @@ pub mod sao_luu_goc;
 pub mod tiger;
 pub mod tim_game;
 pub mod tomb_raider;
+pub mod train_giong;
 pub mod unity;
 pub mod viec_dich;
 pub mod wem_giai_ma;

@@ -28,11 +28,16 @@ fn re_the() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"<[^<>]*>|\{[^{}]*\}|\[EMPTY\]").unwrap())
 }
 
+fn co_chu_anh() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"[A-Za-z]{2,}").unwrap())
+}
+
 /// Chuỗi không có chữ để dịch (chỉ thẻ, số, ký hiệu).
 pub fn khong_can_dich(s: &str) -> bool {
     let t = re_the().replace_all(s, "");
     let t = t.trim();
-    t.is_empty() || !Regex::new(r"[A-Za-z]{2,}").unwrap().is_match(t)
+    t.is_empty() || !co_chu_anh().is_match(t)
 }
 
 /// Chuỗi là câu / đoạn văn (mô tả) chứ không phải tên hay nhãn ngắn.
@@ -275,9 +280,7 @@ fn dich_doan(
                 manh.push(doan[cuoi..].to_string());
                 let can: Vec<String> = manh
                     .iter()
-                    .filter(|m| {
-                        !m.starts_with('{') && Regex::new(r"[A-Za-z]{2,}").unwrap().is_match(m)
-                    })
+                    .filter(|m| !m.starts_with('{') && co_chu_anh().is_match(m))
                     .map(|m| m.trim().to_string())
                     .collect();
                 let dich = if can.is_empty() {
@@ -289,7 +292,7 @@ fn dich_doan(
                 vi = manh
                     .iter()
                     .map(|m| {
-                        if !m.starts_with('{') && Regex::new(r"[A-Za-z]{2,}").unwrap().is_match(m) {
+                        if !m.starts_with('{') && co_chu_anh().is_match(m) {
                             let trai = &m[..m.len() - m.trim_start().len()];
                             let phai = &m[m.trim_end().len()..];
                             format!("{trai}{}{phai}", it.next().unwrap_or_default())

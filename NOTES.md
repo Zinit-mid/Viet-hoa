@@ -294,3 +294,17 @@ Giao diện mới (kính tối tím hơi đen, nút neon, thanh trượt, viền
 - Người dùng: bấm mục Video là app tắt ngay. Windows Event Log: `ucrtbase.dll`, mã `0xc0000409` (FAST_FAIL 7 = `abort()` của mã C), không có dòng "LỖI NẶNG" trong nhật ký (không phải panic Rust).
 - Nguyên nhân: `Preview::ve_cai_dat` (vẽ mỗi khung hình ở trang Video) gọi `Api::load()` để biết đã có thư viện video chưa → mỗi khung hình nạp rồi `FreeLibrary` libmpv-2.dll cùng các DLL phụ thuộc; khi gỡ DLL có lúc tự abort.
 - Sửa: `Api::co_san()` nạp một lần, nạp được thì giữ DLL suốt đời app (`mem::forget`), các lần sau chỉ đọc cờ. Đóng trình phát cũng không còn gỡ libmpv khỏi bộ nhớ.
+
+## v0.6.29 — Nút ẩn/xóa từng video, Train giọng LoRA & sửa lỗi
+- **Thư viện phim (`thu_vien_phim.rs`)**:
+  - Thêm nút **✕** khi rê chuột vào từng ô video (bỏ khỏi gần đây ở Trang chủ, ẩn khỏi thư viện ở Thư viện video/nhạc, không xóa file gốc trên ổ đĩa) + menu chuột phải "Ẩn khỏi thư viện" + nút "Hiện lại N file đã ẩn" + nút "Xóa hết gần đây".
+  - Lọc đuôi file video/nhạc cho nút "Thêm file..." trong Danh sách phát; đồng bộ thanh âm lượng mini-bar tối đa 200%.
+- **Train giọng LoRA (`train_giong.rs`, `trang_train_giong.rs`, `scripts/train_giong.py`)**:
+  - Thêm mục **Lồng tiếng → Train giọng**: gửi 1 hoặc nhiều video/audio dài → tự tách tiếng & chép lời Whisper → cắt clip 3–14 giây → cho xem/sửa/xóa clip → train LoRA trên VieNeu-TTS v3 Turbo (tự tải script `finetune/` và cài `peft`/`accelerate`/`pyarrow` theo `pip freeze`) → nghe thử trực tiếp.
+  - Tích hợp giọng đã train vào dropdown chọn giọng của **Thuyết minh phim** (`thuyet_minh.rs`, `scripts/thuyet_minh.py`, `trang_phu_de_phim.rs`).
+- **Sửa lỗi & tối ưu**:
+  - Sửa nút "+ Clone giọng mới" ở cột phải trỏ nhầm tab Giọng mẫu → Clone giọng (`giao_dien.rs`).
+  - Dùng `video_studio::tim_ffmpeg()` thay vì đường dẫn cứng và sửa `bo_the` không nuốt câu khi thiếu dấu đóng `<`/`{` (`phu_de_phim.rs`).
+  - Thêm luồng canh hủy cho VieNeu để bấm Dừng ngắt tiến trình con ngay kể cả khi stdout đang chờ (`giong_vieneu.rs`).
+  - Khởi tạo WinRT (`RoInitialize`) trong `Ocr::moi()` cho các luồng quét vùng (`ocr.rs`).
+  - Dùng tên file tạm theo timestamp trong `xoa_phu_de.rs`; cache regex `[A-Za-z]{2,}` bằng `OnceLock` trong `viec_dich.rs`.

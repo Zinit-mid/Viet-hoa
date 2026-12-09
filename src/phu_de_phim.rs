@@ -272,10 +272,7 @@ impl ViecPhim {
     ) -> Result<PyKq> {
         let py = duong_dan::python()
             .ok_or_else(|| anyhow!("chưa có Python riêng (Cài đặt > Tải công cụ)"))?;
-        let ffmpeg = duong_dan::cong_cu()
-            .join("ffmpeg")
-            .join("bin")
-            .join("ffmpeg.exe");
+        let ffmpeg = crate::video_studio::tim_ffmpeg();
         if !ffmpeg.is_file() {
             bail!("thiếu {}", ffmpeg.display());
         }
@@ -607,16 +604,29 @@ fn gio_srt(t: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + s + ms / 1000.0)
 }
 
-/// Bỏ thẻ `<i>`, `{\an8}`… trong một dòng phụ đề.
+/// Bỏ thẻ `<i>`, `{\an8}`… trong một dòng phụ đề (giữ nguyên dấu `<` / `{` nếu không có dấu đóng).
 fn bo_the(s: &str) -> String {
-    let (mut ra, mut trong) = (String::new(), 0u8);
-    for c in s.chars() {
-        match (c, trong) {
-            ('<', 0) | ('{', 0) => trong = if c == '<' { 1 } else { 2 },
-            ('>', 1) | ('}', 2) => trong = 0,
-            (_, 0) => ra.push(c),
-            _ => {}
+    let mut ra = String::with_capacity(s.len());
+    let mut it = s.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        let dong = match c {
+            '<' => Some('>'),
+            '{' => Some('}'),
+            _ => None,
+        };
+        if let Some(d) = dong {
+            if let Some(rel) = s[i + c.len_utf8()..].find(d) {
+                let ket = i + c.len_utf8() + rel;
+                while let Some(&(j, _)) = it.peek() {
+                    it.next();
+                    if j == ket {
+                        break;
+                    }
+                }
+                continue;
+            }
         }
+        ra.push(c);
     }
     ra
 }

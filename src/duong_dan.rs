@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 static GOC: OnceLock<PathBuf> = OnceLock::new();
 
-const SCRIPTS: [(&str, &str); 9] = [
+const SCRIPTS: [(&str, &str); 10] = [
     ("dich_nllb.py", include_str!("../scripts/dich_nllb.py")),
     (
         "dich_offline.py",
@@ -25,6 +25,7 @@ const SCRIPTS: [(&str, &str); 9] = [
         include_str!("../scripts/gioi_tinh_giong.py"),
     ),
     ("tach_giong.py", include_str!("../scripts/tach_giong.py")),
+    ("train_giong.py", include_str!("../scripts/train_giong.py")),
     (
         "tai_cong_cu.ps1",
         include_str!("../scripts/tai_cong_cu.ps1"),

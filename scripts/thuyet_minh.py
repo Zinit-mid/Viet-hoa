@@ -13,7 +13,10 @@ try:
 except Exception:
     librosa = None
 
-tts = Vieneu(mode="v3turbo", device="cuda" if viec.get("gpu", True) else "cpu")
+kw_tts = {"mode": "v3turbo", "device": "cuda" if viec.get("gpu", True) else "cpu"}
+if viec.get("backbone"):
+    kw_tts["backbone_repo"] = viec["backbone"]
+tts = Vieneu(**kw_tts)
 SR = 48000
 
 

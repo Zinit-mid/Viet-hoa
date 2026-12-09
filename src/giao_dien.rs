@@ -76,6 +76,7 @@ impl Muc {
                 ("Lồng tiếng phim", Trang::PhuDePhim, Some("THUYẾT MINH")),
                 ("Giọng mẫu", Trang::GiongMau, None),
                 ("Clone giọng", Trang::CloneGiong, None),
+                ("Train giọng", Trang::TrainGiong, None),
             ],
             Muc::PhuDe => &[
                 ("Tạo phụ đề", Trang::PhuDePhim, None),
@@ -117,6 +118,7 @@ enum Trang {
     GiongMau,
     LongTieng,
     CloneGiong,
+    TrainGiong,
     DoFile,
     CaiDat,
 }
@@ -136,6 +138,7 @@ pub struct App {
     bao_chuyen: Vec<String>,
     viet_hoa: crate::trang_viet_hoa::TrangVietHoa,
     clone_giong: crate::trang_clone_giong::TrangCloneGiong,
+    train_giong: crate::trang_train_giong::TrangTrainGiong,
     phu_de_phim: crate::trang_phu_de_phim::TrangPhuDePhim,
     sua_dich: crate::trang_sua_dich::TrangSuaDich,
     ban_do: crate::trang_ban_do::TrangBanDo,
@@ -182,6 +185,7 @@ impl App {
             bao_chuyen,
             viet_hoa: Default::default(),
             clone_giong: Default::default(),
+            train_giong: Default::default(),
             phu_de_phim: Default::default(),
             sua_dich: Default::default(),
             ban_do: Default::default(),
@@ -203,6 +207,7 @@ impl App {
         app.giong_mau.dang_ky_tt();
         app.viet_hoa.dang_ky_tt();
         app.clone_giong.dang_ky_tt();
+        app.train_giong.dang_ky_tt();
         app.phu_de_phim.dang_ky_tt();
         app.tu_dong.dang_ky_tt();
         app.long_tieng.dang_ky_tt();
@@ -499,7 +504,7 @@ impl App {
                     ui.add_space(8.0);
                     if k::pill_phu(ui, "+ Clone giọng mới", true).clicked() {
                         self.muc = Muc::LongTieng;
-                        self.chon_con(ctx, Muc::LongTieng, 2);
+                        self.chon_con(ctx, Muc::LongTieng, 3);
                     }
                 });
             });
@@ -614,6 +619,7 @@ impl eframe::App for App {
                         Trang::GiongMau => self.giong_mau.ve(ui),
                         Trang::LongTieng => self.long_tieng.ve(ui),
                         Trang::CloneGiong => self.clone_giong.ve(ui),
+                        Trang::TrainGiong => self.train_giong.ve(ui),
                     });
             });
     }

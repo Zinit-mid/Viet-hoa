@@ -100,9 +100,17 @@ fn giong_mac_dinh_cho(nhan: &str, _so_nam: usize, chung: &str) -> String {
 }
 
 fn chon_giong(ui: &mut egui::Ui, id: &str, hien: &mut String, kho: &[String]) {
-    let ten = match hien.strip_prefix("kho:") {
-        Some(f) => format!("{f} (giọng của bạn)"),
-        None => hien.clone(),
+    let da_train = crate::viet_hoa::train_giong::liet_ke_da_train();
+    let ten = if let Some(tid) = hien.strip_prefix("train:") {
+        da_train
+            .iter()
+            .find(|g| g.id == tid)
+            .map(|g| format!("{} (đã train)", g.ten))
+            .unwrap_or_else(|| format!("{tid} (đã train)"))
+    } else if let Some(f) = hien.strip_prefix("kho:") {
+        format!("{f} (giọng của bạn)")
+    } else {
+        hien.clone()
     };
     egui::ComboBox::from_id_salt(id)
         .selected_text(ten)
@@ -111,8 +119,22 @@ fn chon_giong(ui: &mut egui::Ui, id: &str, hien: &mut String, kho: &[String]) {
             for (g, m) in crate::thuyet_minh::GIONG.iter() {
                 ui.selectable_value(hien, g.to_string(), format!("{g} ({m})"));
             }
-            for f in kho {
-                ui.selectable_value(hien, format!("kho:{f}"), f);
+            if !da_train.is_empty() {
+                ui.separator();
+                ui.label(RichText::new("Giọng đã train (LoRA)").small().weak());
+                for g in &da_train {
+                    ui.selectable_value(
+                        hien,
+                        format!("train:{}", g.id),
+                        format!("{} (LoRA)", g.ten),
+                    );
+                }
+            }
+            if !kho.is_empty() {
+                ui.separator();
+                for f in kho {
+                    ui.selectable_value(hien, format!("kho:{f}"), f);
+                }
             }
         });
 }
@@ -832,17 +854,36 @@ impl TrangPhuDePhim {
                 ui.add_enabled_ui(!ban, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Giọng:");
-                    let hien = match self.giong.strip_prefix("kho:") {
-                        Some(f) => format!("{f} (giọng của bạn)"),
-                        None => crate::thuyet_minh::GIONG
+                    let da_train = crate::viet_hoa::train_giong::liet_ke_da_train();
+                    let hien = if let Some(tid) = self.giong.strip_prefix("train:") {
+                        da_train
+                            .iter()
+                            .find(|g| g.id == tid)
+                            .map(|g| format!("{} (giọng đã train)", g.ten))
+                            .unwrap_or_else(|| format!("{tid} (giọng đã train)"))
+                    } else if let Some(f) = self.giong.strip_prefix("kho:") {
+                        format!("{f} (giọng của bạn)")
+                    } else {
+                        crate::thuyet_minh::GIONG
                             .iter()
                             .find(|g| g.0 == self.giong)
                             .map(|g| format!("{} ({})", g.0, g.1))
-                            .unwrap_or_else(|| self.giong.clone()),
+                            .unwrap_or_else(|| self.giong.clone())
                     };
                     egui::ComboBox::from_id_salt("tm_giong").selected_text(hien).width(300.0).show_ui(ui, |ui| {
                         for (g, m) in crate::thuyet_minh::GIONG.iter() {
                             ui.selectable_value(&mut self.giong, g.to_string(), format!("{g} ({m})"));
+                        }
+                        if !da_train.is_empty() {
+                            ui.separator();
+                            ui.label(RichText::new("Giọng đã train (LoRA)").small().weak());
+                            for g in &da_train {
+                                ui.selectable_value(
+                                    &mut self.giong,
+                                    format!("train:{}", g.id),
+                                    format!("{} (LoRA)", g.ten),
+                                );
+                            }
                         }
                         if !self.kho.is_empty() {
                             ui.separator();

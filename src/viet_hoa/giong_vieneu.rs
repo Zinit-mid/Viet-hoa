@@ -174,43 +174,64 @@ pub fn chay_tuy_chon(
         .stdout
         .take()
         .ok_or_else(|| anyhow!("không đọc được đầu ra VieNeu"))?;
+    let con = std::sync::Mutex::new(con);
+    let het_doc = AtomicBool::new(false);
     let (mut bat_dau, mut nhom_hien) = (std::time::Instant::now(), String::new());
     let mut loi_cuoi: Vec<String> = Vec::new();
-    for dong in BufReader::new(out).lines() {
-        let d = dong.unwrap_or_default();
-        let _ = writeln!(nk, "{d}");
-        if dung.load(Ordering::Relaxed) {
-            let _ = con.kill();
-            let _ = con.wait();
-            return Ok(false);
-        }
-        let t: Vec<&str> = d.split_whitespace().collect();
-        match t.first().copied() {
-            Some("XONG") if t.len() >= 3 => {
-                let (a, b): (usize, usize) = (t[1].parse().unwrap_or(0), t[2].parse().unwrap_or(0));
-                let con_lai =
-                    bat_dau.elapsed().as_secs_f64() / a.max(1) as f64 * b.saturating_sub(a) as f64;
-                tien_do(
-                    a,
-                    b,
-                    &format!("{nhom_hien} • còn khoảng {:.0} phút", con_lai / 60.0),
-                );
+    let bi_dung = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !het_doc.load(Ordering::Relaxed) {
+                if dung.load(Ordering::Relaxed) {
+                    if let Ok(mut c) = con.lock() {
+                        let _ = c.kill();
+                    }
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
             }
-            Some("NHOM") if t.len() >= 4 => {
-                nhom_hien = format!(" • giọng {}/{}: {}", t[1], t[2], t[3])
+        });
+        let mut bi_dung = false;
+        for dong in BufReader::new(out).lines() {
+            let d = dong.unwrap_or_default();
+            let _ = writeln!(nk, "{d}");
+            if dung.load(Ordering::Relaxed) {
+                if let Ok(mut c) = con.lock() {
+                    let _ = c.kill();
+                }
+                bi_dung = true;
+                break;
             }
-            Some("TONG") => bat_dau = std::time::Instant::now(),
-            Some("HET") | None => {}
-            _ => {
-                loi_cuoi = {
-                    loi_cuoi.push(d.clone());
-                    loi_cuoi.split_off(loi_cuoi.len().saturating_sub(6))
+            let t: Vec<&str> = d.split_whitespace().collect();
+            match t.first().copied() {
+                Some("XONG") if t.len() >= 3 => {
+                    let (a, b): (usize, usize) =
+                        (t[1].parse().unwrap_or(0), t[2].parse().unwrap_or(0));
+                    let con_lai = bat_dau.elapsed().as_secs_f64() / a.max(1) as f64
+                        * b.saturating_sub(a) as f64;
+                    tien_do(
+                        a,
+                        b,
+                        &format!("{nhom_hien} • còn khoảng {:.0} phút", con_lai / 60.0),
+                    );
+                }
+                Some("NHOM") if t.len() >= 4 => {
+                    nhom_hien = format!(" • giọng {}/{}: {}", t[1], t[2], t[3])
+                }
+                Some("TONG") => bat_dau = std::time::Instant::now(),
+                Some("HET") | None => {}
+                _ => {
+                    loi_cuoi = {
+                        loi_cuoi.push(d.clone());
+                        loi_cuoi.split_off(loi_cuoi.len().saturating_sub(6))
+                    }
                 }
             }
         }
-    }
-    let st = con.wait()?;
-    if dung.load(Ordering::Relaxed) {
+        het_doc.store(true, Ordering::Relaxed);
+        bi_dung
+    });
+    let st = con.into_inner().unwrap().wait()?;
+    if bi_dung || dung.load(Ordering::Relaxed) {
         return Ok(false);
     }
     if !st.success() {
@@ -272,27 +293,47 @@ pub fn chay_kich_ban(
         .stdout
         .take()
         .ok_or_else(|| anyhow!("không đọc được đầu ra"))?;
+    let con = std::sync::Mutex::new(con);
+    let het_doc = AtomicBool::new(false);
     let mut cuoi: Vec<String> = Vec::new();
-    for dong in BufReader::new(out).lines() {
-        let d = dong.unwrap_or_default();
-        if dung.load(Ordering::Relaxed) {
-            let _ = con.kill();
-            let _ = con.wait();
-            return Ok(false);
-        }
-        let t: Vec<&str> = d.split_whitespace().collect();
-        if t.first() == Some(&"XONG") && t.len() >= 3 {
-            bao(&format!("{nhan} {}/{}", t[1], t[2]));
-        } else if !d.trim().is_empty() && !d.starts_with("HET") && !d.starts_with("TONG") {
-            cuoi.push(d);
-            if cuoi.len() > 4 {
-                cuoi.remove(0);
+    let bi_dung = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !het_doc.load(Ordering::Relaxed) {
+                if dung.load(Ordering::Relaxed) {
+                    if let Ok(mut c) = con.lock() {
+                        let _ = c.kill();
+                    }
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        let mut bi_dung = false;
+        for dong in BufReader::new(out).lines() {
+            let d = dong.unwrap_or_default();
+            if dung.load(Ordering::Relaxed) {
+                if let Ok(mut c) = con.lock() {
+                    let _ = c.kill();
+                }
+                bi_dung = true;
+                break;
+            }
+            let t: Vec<&str> = d.split_whitespace().collect();
+            if t.first() == Some(&"XONG") && t.len() >= 3 {
+                bao(&format!("{nhan} {}/{}", t[1], t[2]));
+            } else if !d.trim().is_empty() && !d.starts_with("HET") && !d.starts_with("TONG") {
+                cuoi.push(d);
+                if cuoi.len() > 4 {
+                    cuoi.remove(0);
+                }
             }
         }
-    }
-    let st = con.wait()?;
+        het_doc.store(true, Ordering::Relaxed);
+        bi_dung
+    });
+    let st = con.into_inner().unwrap().wait()?;
     let loi = err.and_then(|h| h.join().ok()).unwrap_or_default();
-    if dung.load(Ordering::Relaxed) {
+    if bi_dung || dung.load(Ordering::Relaxed) {
         return Ok(false);
     }
     if !st.success() {
