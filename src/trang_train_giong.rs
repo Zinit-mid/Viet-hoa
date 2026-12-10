@@ -364,6 +364,60 @@ impl TrangTrainGiong {
             "Bước 1 • Tạo dữ liệu từ video / audio dài",
             |ui| {
                 ui.add_enabled_ui(!dang_chay, |ui| {
+                    if !self.ds.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Đích dữ liệu:");
+                            let dang_trung = self
+                                .ds
+                                .iter()
+                                .find(|g| g.ten == self.ten || g.id == tg::slug_tu_ten(&self.ten));
+                            let nhan_hien = match dang_trung {
+                                Some(g) => format!(
+                                    "Gộp vào: {} ({} clip · {:.1} phút)",
+                                    g.ten,
+                                    g.so_clip,
+                                    g.tong_giay / 60.0
+                                ),
+                                None => "+ Tạo giọng mới".into(),
+                            };
+                            let mut chon_cu: Option<tg::GiongTrain> = None;
+                            let mut tao_moi = false;
+                            egui::ComboBox::from_id_salt("tg_chon_b1")
+                                .selected_text(nhan_hien)
+                                .width(340.0)
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_label(dang_trung.is_none(), "+ Tạo giọng mới")
+                                        .clicked()
+                                    {
+                                        tao_moi = true;
+                                    }
+                                    ui.separator();
+                                    for g in &self.ds {
+                                        let chon = dang_trung.is_some_and(|x| x.id == g.id);
+                                        let nhan = format!(
+                                            "{} ({} clip · {:.1} phút)",
+                                            g.ten,
+                                            g.so_clip,
+                                            g.tong_giay / 60.0
+                                        );
+                                        if ui.selectable_label(chon, nhan).clicked() {
+                                            chon_cu = Some(g.clone());
+                                        }
+                                    }
+                                });
+                            if tao_moi {
+                                self.ten.clear();
+                                self.mo_ta.clear();
+                                self.gop_them = false;
+                            } else if let Some(g) = chon_cu {
+                                self.ten = g.ten;
+                                self.mo_ta = g.mo_ta;
+                                self.gioi_tinh = g.gioi_tinh;
+                                self.gop_them = true;
+                            }
+                        });
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Tên giọng:");
                         ui.add(
