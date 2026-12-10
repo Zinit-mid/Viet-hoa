@@ -30,12 +30,14 @@ pub struct TrangTrainGiong {
     gioi_tinh: String,
     nguon: Vec<PathBuf>,
     mo_hinh_whisper: String,
+    gop_them: bool,
     // Bước 2: dataset & cấu hình train
     id_chon: String,
     clips: Vec<tg::ClipMau>,
     da_sua_clips: bool,
     epochs: u32,
     rank: u32,
+    train_sau: bool,
     grad_checkpoint: bool,
     // Bước 3: danh sách & nghe thử
     ds: Vec<tg::GiongTrain>,
@@ -60,11 +62,13 @@ impl Default for TrangTrainGiong {
             gioi_tinh: "male".to_string(),
             nguon: Vec::new(),
             mo_hinh_whisper: "medium".to_string(),
+            gop_them: true,
             id_chon,
             clips,
             da_sua_clips: false,
             epochs: 3,
             rank: 16,
+            train_sau: false,
             grad_checkpoint: false,
             ds,
             cau_thu: "Xin chào, đây là giọng thuyết minh vừa được huấn luyện riêng cho bạn."
@@ -130,6 +134,7 @@ impl TrangTrainGiong {
             gioi_tinh: self.gioi_tinh.clone(),
             nguon: self.nguon.clone(),
             mo_hinh_whisper: self.mo_hinh_whisper.clone(),
+            gop_them: self.gop_them,
         };
         self.dung.store(false, Ordering::SeqCst);
         {
@@ -192,6 +197,7 @@ impl TrangTrainGiong {
             id: self.id_chon.clone(),
             epochs: self.epochs,
             rank: self.rank,
+            train_sau: self.train_sau,
             grad_checkpoint: self.grad_checkpoint,
             lam_lai_parquet: false,
         };
@@ -453,6 +459,10 @@ impl TrangTrainGiong {
                             self.nguon.remove(i);
                         }
                     }
+                    ui.checkbox(
+                        &mut self.gop_them,
+                        "Gộp thêm vào bộ dữ liệu cùng tên (giữ clip cũ, nối thêm tập mới)",
+                    );
                     ui.add_space(4.0);
                     if ui
                         .button("1. Chuẩn bị dữ liệu (tách tiếng & cắt clip)")
@@ -534,6 +544,10 @@ impl TrangTrainGiong {
                                 ui.selectable_value(&mut self.rank, 16, "16 (mặc định)");
                                 ui.selectable_value(&mut self.rank, 32, "32 (data nhiều)");
                             });
+                        ui.checkbox(&mut self.train_sau, "Train sâu chất giọng (--target all)")
+                            .on_hover_text(
+                                "Train thêm bộ giải mã âm học để bám chất giọng thật hơn (khuyên bật khi có từ 25 phút audio sạch trở lên)",
+                            );
                         ui.checkbox(&mut self.grad_checkpoint, "Tiết kiệm VRAM");
                     });
 

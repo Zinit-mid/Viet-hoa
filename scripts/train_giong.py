@@ -121,6 +121,8 @@ cmd_train = [
     alpha,
     "--merge",
 ]
+if viec.get("train_sau", False):
+    cmd_train.extend(["--target", "all"])
 if viec.get("grad_checkpoint", False):
     cmd_train.append("--grad-checkpoint")
 

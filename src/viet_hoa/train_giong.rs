@@ -53,12 +53,15 @@ pub struct TuyChuanBi {
     pub gioi_tinh: String,
     pub nguon: Vec<PathBuf>,
     pub mo_hinh_whisper: String,
+    /// true = nối thêm clip mới vào bộ dữ liệu cùng tên (giữ clip cũ)
+    pub gop_them: bool,
 }
 
 pub struct TuyTrain {
     pub id: String,
     pub epochs: u32,
     pub rank: u32,
+    pub train_sau: bool,
     pub grad_checkpoint: bool,
     pub lam_lai_parquet: bool,
 }
@@ -265,9 +268,22 @@ pub fn chuan_bi_tu_video(
     fs::create_dir_all(&raw_dir)?;
     fs::create_dir_all(&tam_dir)?;
 
-    let mut clips: Vec<ClipMau> = Vec::new();
-    let mut so_clip = 0usize;
-    let mut tong_giay = 0.0f32;
+    let mut clips: Vec<ClipMau> = if tuy.gop_them {
+        doc_clips(&id)
+    } else {
+        Vec::new()
+    };
+    let mut so_clip: usize = clips
+        .iter()
+        .filter_map(|c| {
+            c.file
+                .strip_prefix("clip_")
+                .and_then(|s| s.strip_suffix(".wav"))
+                .and_then(|s| s.parse::<usize>().ok())
+        })
+        .max()
+        .unwrap_or(clips.len());
+    let mut tong_giay: f32 = clips.iter().map(|c| c.giay).sum();
     let tong_file = tuy.nguon.len();
 
     for (idx, src) in tuy.nguon.iter().enumerate() {
@@ -680,6 +696,7 @@ pub fn train_lora(
         "epochs": tuy.epochs.max(1),
         "rank": tuy.rank.max(4),
         "alpha": tuy.rank.max(4) * 2,
+        "train_sau": tuy.train_sau,
         "grad_checkpoint": tuy.grad_checkpoint,
         "lam_lai_parquet": tuy.lam_lai_parquet,
         "ref_audio": ref_audio.to_string_lossy(),
