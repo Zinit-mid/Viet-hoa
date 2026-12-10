@@ -803,3 +803,65 @@ pub fn doc_thu(id: &str, cau: &str, dung: &AtomicBool, bao: &dyn Fn(&str)) -> Re
     }
     Ok(ra)
 }
+
+/// Đưa giọng đã train vào kho giọng mẫu của app (`du_lieu/giong_rieng/<id>.wav`, 48 kHz mono)
+/// để dùng chung cho Lồng tiếng game, Clone giọng, Thuyết minh phim...
+pub fn dua_vao_kho(id: &str) -> Result<PathBuf> {
+    let dir = thu_muc_giong(id);
+    let clips = doc_clips(id);
+    let raw_dir = dir.join("dataset").join("raw_audio");
+    let nguon = clips
+        .iter()
+        .min_by(|a, b| {
+            (a.giay - 6.0)
+                .abs()
+                .partial_cmp(&(b.giay - 6.0).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|c| raw_dir.join(&c.file))
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            fs::read_dir(&dir)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("nghe_thu") && n.ends_with(".wav"))
+                })
+        })
+        .ok_or_else(|| anyhow!("không tìm thấy clip mẫu của giọng '{id}' để đưa vào kho"))?;
+
+    let kho = crate::viet_hoa::clone_giong::kho_giong();
+    fs::create_dir_all(&kho)?;
+    let dich = kho.join(format!("{id}.wav"));
+
+    if let Ok(ffmpeg) = tim_ffmpeg() {
+        let st = an(&mut Command::new(&ffmpeg))
+            .args([
+                "-nostdin",
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                &nguon.to_string_lossy(),
+                "-ac",
+                "1",
+                "-ar",
+                "48000",
+                "-c:a",
+                "pcm_s16le",
+                &dich.to_string_lossy(),
+            ])
+            .status()?;
+        if !st.success() || !dich.is_file() {
+            fs::copy(&nguon, &dich)?;
+        }
+    } else {
+        fs::copy(&nguon, &dich)?;
+    }
+
+    crate::them_giong::SO_LAN_LUU.fetch_add(1, Ordering::SeqCst);
+    Ok(dich)
+}

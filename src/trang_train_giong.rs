@@ -618,7 +618,10 @@ impl TrangTrainGiong {
                 ui.add_space(4.0);
                 let mut xoa_id = None;
                 let mut thu_id = None;
+                let mut kho_id: Option<(String, String)> = None;
+                let kho_dir = crate::viet_hoa::clone_giong::kho_giong();
                 for g in &da_train {
+                    let da_co_kho = kho_dir.join(format!("{}.wav", g.id)).is_file();
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&g.ten).strong());
                         ui.label(
@@ -633,6 +636,20 @@ impl TrangTrainGiong {
                         ui.add_enabled_ui(!dang_chay, |ui| {
                             if ui.small_button("▶ Nghe thử").clicked() {
                                 thu_id = Some(g.id.clone());
+                            }
+                            let nhan_kho = if da_co_kho {
+                                "✓ Đã trong kho (cập nhật)"
+                            } else {
+                                "+ Đưa vào kho giọng"
+                            };
+                            if ui
+                                .small_button(nhan_kho)
+                                .on_hover_text(
+                                    "Lưu mẫu 48 kHz vào Kho giọng để dùng cho Lồng tiếng game, Clone giọng và Thuyết minh",
+                                )
+                                .clicked()
+                            {
+                                kho_id = Some((g.id.clone(), g.ten.clone()));
                             }
                             if ui.small_button("Mở thư mục").clicked() {
                                 crate::duong_dan::mo_explorer(&tg::thu_muc_merged(&g.id));
@@ -653,6 +670,22 @@ impl TrangTrainGiong {
                 }
                 if let Some(id) = thu_id {
                     self.chay_doc_thu(id);
+                }
+                if let Some((id, ten)) = kho_id {
+                    let mut t = self.tt.lock().unwrap();
+                    match tg::dua_vao_kho(&id) {
+                        Ok(p) => {
+                            t.loi = None;
+                            t.thong_bao = format!(
+                                "Đã đưa '{}' vào kho giọng ({}).",
+                                ten,
+                                p.file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_default()
+                            );
+                        }
+                        Err(e) => t.loi = Some(e.to_string()),
+                    }
                 }
                 if let Some(id) = xoa_id {
                     let _ = tg::xoa_giong(&id);
