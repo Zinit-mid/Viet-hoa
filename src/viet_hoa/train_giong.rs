@@ -773,8 +773,22 @@ pub fn doc_thu(id: &str, cau: &str, dung: &AtomicBool, bao: &dyn Fn(&str)) -> Re
     if !merged.join("voices_v3_turbo.json").is_file() {
         bail!("giọng '{}' chưa train xong", tt.ten);
     }
-    let ra = thu_muc_giong(id).join("nghe_thu.wav");
-    let tam = thu_muc_giong(id).join("tam_train");
+    let dir = thu_muc_giong(id);
+    // Dọn các file nghe thử cũ (bỏ qua nếu file đang được phát)
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let ten = e.file_name().to_string_lossy().into_owned();
+            if ten.starts_with("nghe_thu") && ten.ends_with(".wav") {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let ra = dir.join(format!("nghe_thu_{ts}.wav"));
+    let tam = dir.join("tam_train");
     let viec = json!({
         "che_do": "doc_thu",
         "backbone": merged.to_string_lossy(),

@@ -643,6 +643,14 @@ impl TrangTrainGiong {
                         });
                     });
                 }
+                if let Some(l) = &loi {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(l)
+                            .small()
+                            .color(Color32::from_rgb(230, 90, 90)),
+                    );
+                }
                 if let Some(id) = thu_id {
                     self.chay_doc_thu(id);
                 }
