@@ -630,9 +630,16 @@ impl TrangVietHoa {
         self.dung = cd.viec.dung.clone();
         *self.dung_g.lock().unwrap() = self.dung.clone();
         let so_bo_nho = cd.viec.bo_nho.lock().map(|b| b.len()).unwrap_or(0);
-        crate::kieu::chip_chon(ui, &mut self.cd_tab, &[
-            (0, "Việt hóa chữ"), (1, "Mod Game"), (2, "Lồng tiếng"), (3, "Xuất gói DMM"),
-        ]);
+        crate::kieu::chip_chon(
+            ui,
+            &mut self.cd_tab,
+            &[
+                (0, "Việt hóa chữ"),
+                (1, "Mod Game"),
+                (2, "Lồng tiếng"),
+                (3, "Xuất gói DMM"),
+            ],
+        );
         ui.add_space(12.0);
         let mut lam: Option<&str> = None;
         if self.cd_tab == 0 {
@@ -640,7 +647,9 @@ impl TrangVietHoa {
                 let tk = cd.thong_ke();
                 self.cd_tk = Some((so_bo_nho, tk, cd.viec.uoc_tinh_usd(tk.3)));
             }
-            let Some((_, (tong, da, con, ky_con), usd)) = self.cd_tk else { return };
+            let Some((_, (tong, da, con, ky_con), usd)) = self.cd_tk else {
+                return;
+            };
             let thay_doi = cd.thay_doi.clone();
             the(ui, "Tiến độ bản dịch", |ui| {
                 if let Some(t) = &thay_doi {
@@ -748,8 +757,10 @@ impl TrangVietHoa {
                     && crate::viet_hoa::wwise::tim_wwise_console().is_some();
                 if !co {
                     ui.label(
-                        RichText::new("Cần app VieNeu (bản GPU) và Wwise (WwiseConsole.exe) trên máy.")
-                            .color(Color32::YELLOW),
+                        RichText::new(
+                            "Cần app VieNeu (bản GPU) và Wwise (WwiseConsole.exe) trên máy.",
+                        )
+                        .color(Color32::YELLOW),
                     );
                 }
                 if let Some(tb) = crate::am_luong::ve(
