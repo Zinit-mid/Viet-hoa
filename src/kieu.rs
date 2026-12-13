@@ -927,11 +927,22 @@ pub fn chip(ui: &mut Ui, chon: bool, nhan: &str) -> Response {
     let (rect, ph) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     let hover = ui.ctx().animate_bool(ph.id, ph.hovered());
-    let fill = if chon { Color32::from_rgb(94, 69, 184) } else {
-        Color32::from_rgb(35 + (hover * 13.0) as u8, 40 + (hover * 12.0) as u8, 56 + (hover * 20.0) as u8)
+    let fill = if chon {
+        Color32::from_rgb(94, 69, 184)
+    } else {
+        Color32::from_rgb(
+            35 + (hover * 13.0) as u8,
+            40 + (hover * 12.0) as u8,
+            56 + (hover * 20.0) as u8,
+        )
     };
     p.rect_filled(rect, 12.0, fill);
-    p.rect_stroke(rect, 12.0, Stroke::new(1.0, if chon { a(TIM, 205) } else { kinh_vien() }), egui::StrokeKind::Inside);
+    p.rect_stroke(
+        rect,
+        12.0,
+        Stroke::new(1.0, if chon { a(TIM, 205) } else { kinh_vien() }),
+        egui::StrokeKind::Inside,
+    );
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
