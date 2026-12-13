@@ -1,12 +1,7 @@
-//! Trang "Bản đồ" Crimson Desert: vị trí thú cưỡi huyền thoại, rương / đồ xịn (chuyển từ ban_do_cd.py của app cũ)
-//! và công cụ xuất bảng thú cưỡi (chỉ đọc game) để làm mod bắt ngựa.
-//! Tên địa danh giữ tiếng Anh như trong game. Dữ liệu tổng hợp từ hướng dẫn công khai (11/2026), có thể lệch sau cập nhật game.
-
-use std::sync::{Arc, Mutex};
+//! Tra cứu địa điểm Crimson Desert. Công cụ mod nằm trong Thư viện game.
 
 use eframe::egui::{self, Color32, RichText};
 
-use crate::viet_hoa::tim_game::{self, LoaiGame};
 
 const BAN_DO_ONLINE: &[(&str, &str, &str)] = &[
     (
@@ -88,8 +83,6 @@ const DU_LIEU: &[(&str, &str, &str, &str, &str)] = &[
 pub struct TrangBanDo {
     nhom: &'static str,
     tim: String,
-    tb: Arc<Mutex<String>>,
-    dang_xuat: Arc<Mutex<bool>>,
 }
 
 impl Default for TrangBanDo {
@@ -97,8 +90,6 @@ impl Default for TrangBanDo {
         Self {
             nhom: "tat_ca",
             tim: String::new(),
-            tb: Arc::new(Mutex::new(String::new())),
-            dang_xuat: Arc::new(Mutex::new(false)),
         }
     }
 }
@@ -173,92 +164,6 @@ impl TrangBanDo {
                 ui.label("Không có mục nào khớp.");
             }
         });
-        crate::kieu::khoi(ui, "MOD HIỆN RƯƠNG TRÊN BẢN ĐỒ", |ui| {
-            ui.label("Tạo mod cho đúng bản game đang cài (game cập nhật thì bấm tạo lại). Ra thư mục Mod_HienRuong trên Desktop gồm 9 mức 15…3000 m: chép cả thư mục vào mods của DMM, bật MỘT mức, tắt TreasureSeeker, thoát game rồi Mount Mods.");
-            let ban = *self.dang_xuat.lock().unwrap();
-            if ui
-                .add_enabled(
-                    !ban,
-                    egui::Button::new(if ban {
-                        "Đang tạo..."
-                    } else {
-                        "Tạo mod hiện rương"
-                    }),
-                )
-                .clicked()
-            {
-                let (tb, dx) = (self.tb.clone(), self.dang_xuat.clone());
-                *dx.lock().unwrap() = true;
-                *tb.lock().unwrap() = "Đang đọc game...".into();
-                std::thread::spawn(move || {
-                    let kq = (|| -> anyhow::Result<String> {
-                        let game = tim_game::tim_tat_ca()
-                            .into_iter()
-                            .find(|g| g.loai() == LoaiGame::CrimsonDesert)
-                            .ok_or_else(|| {
-                                anyhow::anyhow!(
-                                    "không tìm thấy Crimson Desert (thêm game trong Thư viện game)"
-                                )
-                            })?;
-                        let ra = crate::duong_dan::desktop().join("Mod_HienRuong");
-                        let bc =
-                            crate::viet_hoa::crimson_desert::tao_mod_ruong(&game.thu_muc, &ra)?;
-                        crate::duong_dan::mo_explorer(&ra);
-                        Ok(format!(
-                            "Đã tạo 9 mod ở {}\n{}",
-                            ra.display(),
-                            bc.join("\n")
-                        ))
-                    })();
-                    *tb.lock().unwrap() = kq.unwrap_or_else(|e| format!("Lỗi: {e}"));
-                    *dx.lock().unwrap() = false;
-                });
-            }
-        });
-        crate::kieu::khoi(ui, "XUẤT BẢNG THÚ CƯỠI + RƯƠNG (LÀM MOD)", |ui| {
-            ui.label("Chỉ ĐỌC game, không sửa gì. Xuất bảng thú cưỡi, giao diện minigame bắt ngựa và bảng rương / biểu tượng bản đồ ra thư mục BangThuCuoi_CrimsonDesert trên Desktop. Có thư mục đó rồi, nhắn Claude để làm mod \"dễ bắt ngựa\" và mod rương cho đúng bản game của bạn.");
-            let ban = *self.dang_xuat.lock().unwrap();
-            if ui
-                .add_enabled(
-                    !ban,
-                    egui::Button::new(if ban {
-                        "Đang xuất..."
-                    } else {
-                        "Xuất bảng thú cưỡi + rương"
-                    }),
-                )
-                .clicked()
-            {
-                let (tb, dx) = (self.tb.clone(), self.dang_xuat.clone());
-                *dx.lock().unwrap() = true;
-                *tb.lock().unwrap() = "Đang tìm game và xuất...".into();
-                std::thread::spawn(move || {
-                    let kq = (|| -> anyhow::Result<String> {
-                        let game = tim_game::tim_tat_ca()
-                            .into_iter()
-                            .find(|g| g.loai() == LoaiGame::CrimsonDesert)
-                            .ok_or_else(|| {
-                                anyhow::anyhow!(
-                                    "không tìm thấy Crimson Desert (thêm game trong Thư viện game)"
-                                )
-                            })?;
-                        let ra = crate::duong_dan::desktop().join("BangThuCuoi_CrimsonDesert");
-                        let tb2 = tb.clone();
-                        let ds = crate::viet_hoa::crimson_desert::xuat_bang_thu_cuoi(
-                            &game.thu_muc,
-                            &ra,
-                            &|s| *tb2.lock().unwrap() = s.to_string(),
-                        )?;
-                        Ok(format!("Đã xuất {} file ra {}", ds.len(), ra.display()))
-                    })();
-                    *tb.lock().unwrap() = kq.unwrap_or_else(|e| format!("Lỗi: {e}"));
-                    *dx.lock().unwrap() = false;
-                });
-            }
-            let t = self.tb.lock().unwrap().clone();
-            if !t.is_empty() {
-                ui.label(t);
-            }
-        });
+        ui.label(RichText::new("Tạo mod tại Thư viện game → Crimson Desert → Mod Game.").weak());
     }
 }
