@@ -1,6 +1,6 @@
 //! Quy trình MỘT NÚT cho game: nạp chữ → dịch (offline mặc định, Claude tùy chọn) → lồng tiếng → cài.
 //! Mỗi bước làm tiếp được khi dừng (bộ nhớ dịch, file giọng đã tạo được giữ lại).
-//!   Crimson Desert: dịch 3 đợt → gói chữ ra Desktop → lồng tiếng A, B (gói zip ra Desktop cho DMM).
+//!   Crimson Desert: Việt hóa chữ → gói chữ ra Desktop → lồng tiếng A, B (gói zip ra Desktop cho DMM).
 //!   Rise / Tomb Raider 2013: dịch → lồng tiếng → cài vào game.   Shadow: dịch → cài.
 //!   Game khác: dò file chữ tự nhận → dịch → ghi vào game (có sao lưu).
 
@@ -146,12 +146,10 @@ pub fn chay(game: &Game, t: &TuyChon, dung: &Arc<AtomicBool>, bc: &Bc) -> Result
             cd.viec.dung = dung.clone();
             let mut ra = Vec::new();
             if t.dich {
-                for dot in 0..vcd::DOT.len() {
-                    bao(&format!("Dịch đợt {}/{}...", dot + 1, vcd::DOT.len()));
-                    let ds = cd.cau_can_dich(dot);
-                    if !dich_cau(&mut cd.viec, ds, t, bc)? {
-                        return Ok(chua_xong(dung, &cd.viec));
-                    }
+                bao("Đang Việt hóa chữ...");
+                let ds = cd.cau_can_dich();
+                if !dich_cau(&mut cd.viec, ds, t, bc)? {
+                    return Ok(chua_xong(dung, &cd.viec));
                 }
             }
             if let Some(tb) = soat_ai(&mut cd.viec, game, t, bc, &mut ra)? {

@@ -11,7 +11,7 @@ use eframe::egui::{
 };
 
 // ---------------- màu ----------------
-pub const NEN: Color32 = Color32::from_rgb(12, 8, 22);
+pub const NEN: Color32 = Color32::from_rgb(15, 18, 27);
 pub const CHU: Color32 = Color32::from_rgb(244, 244, 244);
 pub const CHU_PHU: Color32 = Color32::from_rgb(198, 198, 198);
 pub const CHU_MO: Color32 = Color32::from_rgb(168, 168, 168);
@@ -31,10 +31,10 @@ pub fn a(c: Color32, alpha: u8) -> Color32 {
 }
 
 fn kinh_nen() -> Color32 {
-    rgba(2, 40, 84, 165)
+    rgba(29, 34, 48, 245)
 }
 fn kinh_vien() -> Color32 {
-    rgba(190, 240, 255, 110)
+    rgba(180, 197, 232, 58)
 }
 
 // ---------------- cài đặt giao diện ----------------
@@ -225,11 +225,10 @@ pub fn ap_dung(ctx: &egui::Context) {
 
 /// Màu nền cửa sổ (đằng sau mọi thứ).
 pub fn mau_nen() -> [f32; 4] {
-    [0.0, 165.0 / 255.0, 207.0 / 255.0, 1.0]
+    [15.0 / 255.0, 18.0 / 255.0, 27.0 / 255.0, 1.0]
 }
 
-/// Nền như ảnh mẫu HARIRI: đêm xanh đen, các mảng sáng màu (xanh ngọc, tím, xanh dương, vàng cam), bụi sao li ti,
-/// vài tia sáng chéo. Vẽ ở lớp nền; tắt được ở Cài đặt > Giao diện. Gọi đầu mỗi khung hình.
+/// Ánh sáng nền nhẹ, tắt được trong Cài đặt.
 pub fn nen_anh_sang(ctx: &egui::Context) {
     if !anh_sang_bat() {
         return;
@@ -251,62 +250,10 @@ pub fn nen_anh_sang(ctx: &egui::Context) {
         p.add(epaint::Shape::mesh(m));
     };
     let at = |fx: f32, fy: f32| Pos2::new(r.left() + w * fx, r.top() + h * fy);
-    // nền chuyển màu xanh ngọc → xanh dương (lấy từ ảnh mẫu: #01c4cd, #00a5cf, #0086ce)
-    {
-        let mut m = epaint::Mesh::default();
-        m.colored_vertex(r.left_top(), Color32::from_rgb(1, 196, 205));
-        m.colored_vertex(r.right_top(), Color32::from_rgb(0, 165, 207));
-        m.colored_vertex(r.right_bottom(), Color32::from_rgb(0, 134, 206));
-        m.colored_vertex(r.left_bottom(), Color32::from_rgb(0, 165, 207));
-        m.add_triangle(0, 1, 2);
-        m.add_triangle(0, 2, 3);
-        p.add(epaint::Shape::mesh(m));
-    }
+    p.rect_filled(r, 0.0, NEN);
     let b = w.max(h);
-    vet(at(0.12, 0.05), b * 0.30, rgba(255, 255, 255, 26));
-    vet(at(0.90, 0.95), b * 0.30, rgba(20, 60, 190, 40));
-
-    // tia sáng chéo mảnh (góc trên phải, góc dưới trái)
-    let tia = |a1: Pos2, a2: Pos2, al: u8| {
-        p.line_segment([a1, a2], Stroke::new(1.0, rgba(190, 220, 255, al)));
-    };
-    for (i, (x2, y2)) in [(1.0, 0.18), (1.0, 0.26), (0.97, 0.34), (1.0, 0.10)]
-        .iter()
-        .enumerate()
-    {
-        tia(
-            at(0.74 + i as f32 * 0.02, 0.0),
-            at(*x2, *y2),
-            26 - i as u8 * 4,
-        );
-    }
-    for (i, x2) in [0.20f32, 0.24, 0.28].iter().enumerate() {
-        tia(
-            at(0.17 + i as f32 * 0.015, 1.0),
-            at(*x2, 0.80 - i as f32 * 0.02),
-            22,
-        );
-    }
-
-    // bụi sao: vị trí cố định theo chỉ số (không chớp, không tốn CPU)
-    let mut x: u32 = 0x9E37_79B9;
-    let mut ngau = || {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        (x % 10_000) as f32 / 10_000.0
-    };
-    for _ in 0..150 {
-        let (fx, fy, k, d) = (ngau(), ngau(), ngau(), ngau());
-        let mau = if k < 0.12 {
-            rgba(120, 230, 255, 60 + (d * 110.0) as u8)
-        } else if k < 0.2 {
-            rgba(255, 200, 120, 60 + (d * 90.0) as u8)
-        } else {
-            rgba(235, 225, 255, 30 + (d * 120.0) as u8)
-        };
-        p.circle_filled(at(fx, fy), 0.7 + d * 1.0, mau);
-    }
+    vet(at(0.12, 0.0), b * 0.58, rgba(85, 68, 178, 58));
+    vet(at(0.95, 0.82), b * 0.48, rgba(26, 125, 150, 36));
 }
 
 // ---------------- khối kính ----------------
@@ -329,15 +276,14 @@ pub fn kinh_khung() -> egui::Frame {
     let m = mau_vien();
     egui::Frame::NONE
         .fill(kinh_nen())
-        .stroke(Stroke::new(1.5, a(m, 175)))
-        .corner_radius(egui::CornerRadius::same(24))
-        .inner_margin(egui::Margin::same(20))
-        // quầng sáng màu quanh khối (như viền neon của ảnh mẫu)
+        .stroke(Stroke::new(1.0, a(m, 62)))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::same(18))
         .shadow(epaint::Shadow {
-            offset: [0, 0],
-            blur: 22,
+            offset: [0, 4],
+            blur: 14,
             spread: 0,
-            color: a(m, 30),
+            color: a(Color32::BLACK, 42),
         })
 }
 
@@ -345,8 +291,12 @@ pub fn kinh_khung() -> egui::Frame {
 pub fn khoi(ui: &mut Ui, tieu_de: &str, noi: impl FnOnce(&mut Ui)) {
     let r = kinh_khung().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(dam(tieu_de).size(20.0).color(CHU));
-        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            let (mark, _) = ui.allocate_exact_size(Vec2::new(4.0, 19.0), Sense::hover());
+            ui.painter().rect_filled(mark, 2.0, mau_vien());
+            ui.label(dam(tieu_de).size(20.0).color(CHU));
+        });
+        ui.add_space(8.0);
         noi(ui);
     });
     cuon_neu_can(ui, tieu_de, &r.response);
@@ -976,27 +926,23 @@ pub fn chip(ui: &mut Ui, chon: bool, nhan: &str) -> Response {
     let size = Vec2::new((gal.size().x + 40.0).max(76.0), 44.0);
     let (rect, ph) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
-    let br = rect.height() / 2.0;
-    if chon {
-        ve_neon(p, rect, TIM, 1.0);
-        ve_vien(p, rect, TIM, 240, false);
+    let hover = ui.ctx().animate_bool(ph.id, ph.hovered());
+    let fill = if chon {
+        Color32::from_rgb(94, 69, 184)
     } else {
-        p.rect_filled(
-            rect,
-            br,
-            Color32::from_rgb(
-                if ph.hovered() { 26 } else { 14 },
-                10,
-                if ph.hovered() { 50 } else { 32 },
-            ),
-        );
-        p.rect_stroke(
-            rect,
-            br,
-            Stroke::new(1.2, a(TIM, if ph.hovered() { 130 } else { 70 })),
-            egui::StrokeKind::Inside,
-        );
-    }
+        Color32::from_rgb(
+            35 + (hover * 13.0) as u8,
+            40 + (hover * 12.0) as u8,
+            56 + (hover * 20.0) as u8,
+        )
+    };
+    p.rect_filled(rect, 12.0, fill);
+    p.rect_stroke(
+        rect,
+        12.0,
+        Stroke::new(1.0, if chon { a(TIM, 205) } else { kinh_vien() }),
+        egui::StrokeKind::Inside,
+    );
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,

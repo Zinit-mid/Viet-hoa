@@ -51,9 +51,8 @@ pub struct TrangVietHoa {
     hoi_tra_lai: bool,
     /// Crimson Desert (công cụ riêng): đọc nền, None khi chưa đọc xong
     cd: Option<Arc<Mutex<Option<CrimsonDesert>>>>,
-    cd_dot: usize,
-    /// thống kê đã tính: ((đợt, số câu bộ nhớ), (tổng, đã, còn, ký tự còn), USD)
-    cd_tk: Option<((usize, usize), (usize, usize, usize, usize), f64)>,
+    cd_tab: u8,
+    cd_tk: Option<(usize, (usize, usize, usize, usize), f64)>,
     /// Tomb Raider (Rise / 2013 / Shadow)
     tr: Option<Arc<Mutex<Option<TombRaider>>>>,
     /// thống kê đã tính: (số câu bộ nhớ, (dòng, tổng, đã, còn, ký tự), (phụ đề, đã dịch, đã lồng), USD, đã cài)
@@ -139,7 +138,7 @@ impl Default for TrangVietHoa {
             khong_dau: false,
             hoi_tra_lai: false,
             cd: None,
-            cd_dot: 0,
+            cd_tab: 0,
             cd_tk: None,
             tr: None,
             tr_tk: None,
@@ -269,6 +268,7 @@ impl TrangVietHoa {
         let thu_muc = self.games.as_ref().unwrap()[i].thu_muc.clone();
         self.chon = Some(i);
         self.viec = None;
+        self.cd_tab = 0;
         self.cd_tk = None;
         *self.tt.lock().unwrap() = TienTrinh::default();
         let o = Arc::new(Mutex::new(None));
@@ -630,177 +630,186 @@ impl TrangVietHoa {
         self.dung = cd.viec.dung.clone();
         *self.dung_g.lock().unwrap() = self.dung.clone();
         let so_bo_nho = cd.viec.bo_nho.lock().map(|b| b.len()).unwrap_or(0);
-        let khoa = (self.cd_dot, so_bo_nho);
-        if self.cd_tk.as_ref().map(|t| t.0) != Some(khoa) && !ban {
-            let tk = cd.thong_ke(self.cd_dot);
-            self.cd_tk = Some((khoa, tk, cd.viec.uoc_tinh_usd(tk.3)));
-        }
-        let Some((_, (tong, da, con, ky_con), usd)) = self.cd_tk else {
-            return;
-        };
+        crate::kieu::chip_chon(
+            ui,
+            &mut self.cd_tab,
+            &[
+                (0, "Việt hóa chữ"),
+                (1, "Mod Game"),
+                (2, "Lồng tiếng"),
+                (3, "Xuất gói DMM"),
+            ],
+        );
+        ui.add_space(12.0);
         let mut lam: Option<&str> = None;
-        let thay_doi = cd.thay_doi.clone();
-        the(ui, "VIỆT HÓA CHỮ", |ui| {
-            if let Some(t) = &thay_doi {
-                ui.label(RichText::new(t).color(Color32::from_rgb(240, 200, 90)));
+        if self.cd_tab == 0 {
+            if self.cd_tk.as_ref().map(|t| t.0) != Some(so_bo_nho) && !ban {
+                let tk = cd.thong_ke();
+                self.cd_tk = Some((so_bo_nho, tk, cd.viec.uoc_tinh_usd(tk.3)));
             }
-            ui.horizontal(|ui| {
-                for (i, d) in vcd::DOT.iter().enumerate() {
-                    if ui
-                        .add_enabled(
-                            !ban,
-                            egui::Button::new(format!("Đợt {}", i + 1)).selected(self.cd_dot == i),
-                        )
-                        .on_hover_text(d.ten)
-                        .clicked()
-                    {
-                        self.cd_dot = i;
+            let Some((_, (tong, da, con, ky_con), usd)) = self.cd_tk else {
+                return;
+            };
+            let thay_doi = cd.thay_doi.clone();
+            the(ui, "Tiến độ bản dịch", |ui| {
+                if let Some(t) = &thay_doi {
+                    ui.label(RichText::new(t).color(Color32::from_rgb(240, 200, 90)));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(crate::kieu::dam(format!("{da} / {tong} câu")).size(22.0));
+                    ui.label(format!("Còn {con} câu · {ky_con} ký tự"));
+                });
+                crate::kieu::thanh_nho(ui, Some(da as f32 / tong.max(1) as f32), crate::kieu::CYAN);
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Dịch offline (miễn phí)",
+                        "Đang dịch",
+                        crate::kieu::TIM,
+                        !ban && con > 0 && dich::offline::co_the_dung(),
+                    ) {
+                        lam = Some("offline");
+                    }
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        &format!("Dịch bằng Claude (~{usd:.2} USD)"),
+                        "Đang dịch",
+                        crate::kieu::TIM,
+                        !ban && con > 0 && dich::claude::co_khoa(),
+                    ) {
+                        lam = Some("claude");
+                    }
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "AI local sửa câu dịch dở",
+                        "Đang soát",
+                        crate::kieu::TIM,
+                        !ban,
+                    ) {
+                        lam = Some("ai_sua");
+                    }
+                    ui.label("Giới hạn mỗi lần:");
+                    for g in [1.0, 2.0, 5.0] {
+                        ui.selectable_value(&mut self.gioi_han, g, format!("{g:.0} USD"));
+                    }
+                });
+                ui.label(RichText::new("Giữ nguyên tiếng Anh: tên nhân vật, tên riêng, tên vật phẩm. Câu đã dịch được lưu lại, lần sau chỉ dịch câu mới.").small().weak());
+            });
+        } else if self.cd_tab == 3 {
+            the(ui, "Xuất gói DMM", |ui| {
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    "Xuất gói Việt hóa ra Desktop",
+                    "Đang xuất",
+                    crate::kieu::TIM,
+                    !ban && so_bo_nho > 0,
+                ) {
+                    lam = Some("goi");
+                }
+                ui.label(RichText::new("Game 2.04+ không cho sửa file trực tiếp: trong DMM tắt gói cũ > Import file VietHoa_CrimsonDesert.zip > bật > Mount Mods. Vào game để ngôn ngữ English.").small().weak());
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut self.xuat_chu, "Gói Việt hóa chữ");
+                    ui.checkbox(&mut self.xuat_long, "Gói lồng tiếng (A + B)");
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Xuất gói ra thư mục...",
+                        "Đang xuất",
+                        crate::kieu::XANH_BIEN,
+                        !ban && (self.xuat_chu || self.xuat_long),
+                    ) {
+                        lam = Some("xuat_thu_muc");
+                    }
+                });
+                ui.label(RichText::new("Tự chọn thư mục (USB, ổ khác...) để cất hoặc chia sẻ. Gói chữ được ghi mới từ bản dịch hiện có; gói lồng tiếng chép từ file LongTieng_*.zip đã lồng xong.").small().weak());
+            });
+        } else if self.cd_tab == 1 {
+            the(ui, "Mod Game", |ui| {
+                ui.label("Kết quả được lưu trên Desktop. Thoát game trước khi dùng Mount Mods trong DMM.");
+                for (id, title, detail, button, color) in [
+                    ("ruong", "Hiện rương trên bản đồ", "9 mức từ 15 đến 3.000 m. Chỉ bật một mức và tắt TreasureSeeker.", "Tạo mod hiện rương", crate::kieu::TIM),
+                    ("tui", "Tăng ô chứa đồ", "AnToan · Balo 732 ô, kho và tủ 1.440 ô. TatCa · Balo 1.440 ô. Chỉ nhập một bản và sao lưu dữ liệu chơi trước khi dùng.", "Tạo mod tăng ô chứa đồ", crate::kieu::XANH),
+                    ("bang", "Thú cưỡi và rương", "Xuất bảng dữ liệu để làm mod. Công cụ chỉ đọc game và chưa tạo mod bắt ngựa.", "Xuất bảng dữ liệu", crate::kieu::XANH_BIEN),
+                ] {
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    ui.label(crate::kieu::dam(title).size(18.0));
+                    ui.label(RichText::new(detail).color(crate::kieu::CHU_PHU));
+                    ui.add_space(4.0);
+                    if crate::kieu::nut_tien_do(ui, "viet_hoa", button, "Đang xử lý", color, !ban) {
+                        lam = Some(id);
                     }
                 }
             });
-            ui.label(RichText::new(vcd::DOT[self.cd_dot].ten).strong());
-            ui.label(format!(
-                "{tong} câu khác nhau • đã dịch {da} • còn {con} câu ({ky_con} ký tự)"
-            ));
-            ui.horizontal_wrapped(|ui| {
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    "Dịch offline (miễn phí)",
-                    "Đang dịch",
-                    crate::kieu::TIM,
-                    !ban && con > 0 && dich::offline::co_the_dung(),
-                ) {
-                    lam = Some("offline");
-                }
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    &format!("Dịch bằng Claude (~{usd:.2} USD)"),
-                    "Đang dịch",
-                    crate::kieu::TIM,
-                    !ban && con > 0 && dich::claude::co_khoa(),
-                ) {
-                    lam = Some("claude");
-                }
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    "AI local sửa câu dịch dở",
-                    "Đang soát",
-                    crate::kieu::TIM,
-                    !ban,
-                ) {
-                    lam = Some("ai_sua");
-                }
-                ui.label("Giới hạn mỗi lần:");
-                for g in [1.0, 2.0, 5.0] {
-                    ui.selectable_value(&mut self.gioi_han, g, format!("{g:.0} USD"));
-                }
-            });
-            ui.label(RichText::new("Giữ nguyên tiếng Anh: tên nhân vật, tên riêng, tên vật phẩm. Câu đã dịch được lưu lại, lần sau chỉ dịch câu mới.").small().weak());
-        });
-        the(ui, "GÓI CHO DMM", |ui| {
-            if crate::kieu::nut_tien_do(
-                ui,
-                "viet_hoa",
-                "Xuất gói Việt hóa ra Desktop",
-                "Đang xuất",
-                crate::kieu::TIM,
-                !ban && so_bo_nho > 0,
-            ) {
-                lam = Some("goi");
-            }
-            ui.label(RichText::new("Game 2.04+ không cho sửa file trực tiếp: trong DMM tắt gói cũ > Import file VietHoa_CrimsonDesert.zip > bật > Mount Mods. Vào game để ngôn ngữ English.").small().weak());
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut self.xuat_chu, "Gói Việt hóa chữ");
-                ui.checkbox(&mut self.xuat_long, "Gói lồng tiếng (A + B)");
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    "Xuất gói ra thư mục...",
-                    "Đang xuất",
-                    crate::kieu::XANH_BIEN,
-                    !ban && (self.xuat_chu || self.xuat_long),
-                ) {
-                    lam = Some("xuat_thu_muc");
-                }
-            });
-            ui.label(RichText::new("Tự chọn thư mục (USB, ổ khác...) để cất hoặc chia sẻ. Gói chữ được ghi mới từ bản dịch hiện có; gói lồng tiếng chép từ file LongTieng_*.zip đã lồng xong.").small().weak());
-        });
-        the(ui, "MOD TĂNG Ô CHỨA ĐỒ", |ui| {
-            if crate::kieu::nut_tien_do(
-                ui,
-                "viet_hoa",
-                "Tạo mod tăng ô chứa đồ",
-                "Đang tạo",
-                crate::kieu::TIM,
-                !ban,
-            ) {
-                lam = Some("tui");
-            }
-            ui.label(RichText::new("Tạo 2 file ở Desktop\\Mod_TangO_CrimsonDesert: AnToan (balo 732, kho/tủ 1440 – nên dùng) và TatCa (cả balo 1440 – sao lưu save trước). Tắt game > DMM: Import 1 file, bật, Mount Mods.").small().weak());
-        });
-        let mut am_db = self.am_db;
-        let tt_am = self.tt.clone();
-        let lv_cd = crate::viet_hoa::tomb_raider::thu_muc_lam_viec(&cd.thu_muc_game);
-        the(ui, "LỒNG TIẾNG VIỆT (VieNeu + Wwise)", |ui| {
-            let co = crate::viet_hoa::giong_vieneu::tim_vieneu().is_some()
-                && crate::viet_hoa::wwise::tim_wwise_console().is_some();
-            if !co {
-                ui.label(
-                    RichText::new("Cần app VieNeu (bản GPU) và Wwise (WwiseConsole.exe) trên máy.")
+        } else {
+            let mut am_db = self.am_db;
+            let tt_am = self.tt.clone();
+            let lv_cd = crate::viet_hoa::tomb_raider::thu_muc_lam_viec(&cd.thu_muc_game);
+            the(ui, "LỒNG TIẾNG VIỆT (VieNeu + Wwise)", |ui| {
+                let co = crate::viet_hoa::giong_vieneu::tim_vieneu().is_some()
+                    && crate::viet_hoa::wwise::tim_wwise_console().is_some();
+                if !co {
+                    ui.label(
+                        RichText::new(
+                            "Cần app VieNeu (bản GPU) và Wwise (WwiseConsole.exe) trên máy.",
+                        )
                         .color(Color32::YELLOW),
-                );
-            }
-            if let Some(tb) = crate::am_luong::ve(
-                ui,
-                crate::am_luong::Loai::Game,
-                &mut am_db,
-                6.0,
-                &[lv_cd.join("A"), lv_cd.join("B")],
-            ) {
-                tt_am.lock().unwrap().thong_bao = tb;
-            }
-            ui.horizontal_wrapped(|ui| {
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    "Lồng nhân vật có tên (A)",
-                    "Đang lồng",
-                    crate::kieu::CAM,
-                    !ban && co && so_bo_nho > 0,
-                ) {
-                    lam = Some("long_a");
+                    );
                 }
-                if crate::kieu::nut_tien_do(
+                if let Some(tb) = crate::am_luong::ve(
                     ui,
-                    "viet_hoa",
-                    "Lồng dân thường (B)",
-                    "Đang lồng",
-                    crate::kieu::CAM,
-                    !ban && co && so_bo_nho > 0,
+                    crate::am_luong::Loai::Game,
+                    &mut am_db,
+                    6.0,
+                    &[lv_cd.join("A"), lv_cd.join("B")],
                 ) {
-                    lam = Some("long_b");
+                    tt_am.lock().unwrap().thong_bao = tb;
                 }
-                if crate::kieu::nut_tien_do(
-                    ui,
-                    "viet_hoa",
-                    "Sao lưu lồng tiếng ra thư mục...",
-                    "Đang sao lưu",
-                    crate::kieu::XANH_BIEN,
-                    !ban,
-                ) {
-                    lam = Some("sao_luu");
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Lồng nhân vật có tên (A)",
+                        "Đang lồng",
+                        crate::kieu::CAM,
+                        !ban && co && so_bo_nho > 0,
+                    ) {
+                        lam = Some("long_a");
+                    }
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Lồng dân thường (B)",
+                        "Đang lồng",
+                        crate::kieu::CAM,
+                        !ban && co && so_bo_nho > 0,
+                    ) {
+                        lam = Some("long_b");
+                    }
+                    if crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Sao lưu lồng tiếng ra thư mục...",
+                        "Đang sao lưu",
+                        crate::kieu::XANH_BIEN,
+                        !ban,
+                    ) {
+                        lam = Some("sao_luu");
+                    }
+                });
+                ui.label(RichText::new("Cần dịch chữ trước. Giọng mẫu lấy từ chính giọng gốc của từng người (hoặc giọng riêng trong giong_rieng\\phan_bo.json). Rất lâu và nặng (hàng chục GB): tắt game, đóng VieNeu, cắm sạc. Chạy lại = làm tiếp. Xong ra Desktop file LongTieng_*.zip > DMM Import, bật, Mount Mods.").small().weak());
             });
-            ui.label(RichText::new("Cần dịch chữ trước (các đợt). Giọng mẫu lấy từ chính giọng gốc của từng người (hoặc giọng riêng trong giong_rieng\\phan_bo.json). Rất lâu và nặng (hàng chục GB): tắt game, đóng VieNeu, cắm sạc. Chạy lại = làm tiếp. Xong ra Desktop file LongTieng_*.zip > DMM Import, bật, Mount Mods.").small().weak());
-        });
-        self.am_db = am_db;
+            self.am_db = am_db;
+        }
         drop(g);
-
-        let dot = self.cd_dot;
+        let am_db = self.am_db;
         let gioi_han = self.gioi_han;
         match lam {
             Some("ai_sua") => self.chay_cd("AI local đang soát bản dịch", |cd, bc| {
@@ -809,16 +818,16 @@ impl TrangVietHoa {
                 Ok(format!("AI đã sửa {n} câu dịch dở. Bấm lại để soát tiếp phần còn lại, rồi Xuất gói Việt hóa."))
             }),
             Some("offline") => self.chay_cd("Đang dịch offline", move |cd, bc| {
-                let ds = cd.cau_can_dich(dot);
+                let ds = cd.cau_can_dich();
                 let xong = cd.viec.chay_offline(ds, bc).map_err(|e| e.to_string())?;
                 Ok(if xong {
-                    format!("Dịch offline xong đợt {}. Bấm Xuất gói Việt hóa.", dot + 1)
+                    "Đã dịch offline. Mở Xuất gói DMM để đóng gói.".to_string()
                 } else {
                     format!("Chưa dịch hết: còn {} câu (đã thử lại, danh sách ở cau_chua_dich.txt trong thư mục dữ liệu game). Bấm dịch lần nữa để thử tiếp.", cd.viec.loi)
                 })
             }),
             Some("claude") => self.chay_cd("Đang dịch bằng Claude", move |cd, bc| {
-                let ds = cd.cau_can_dich(dot);
+                let ds = cd.cau_can_dich();
                 let xong = cd
                     .viec
                     .chay_claude(ds, gioi_han, bc)
@@ -826,7 +835,7 @@ impl TrangVietHoa {
                 Ok(format!(
                     "{} • tốn {:.3} USD",
                     if xong {
-                        "Dịch bằng Claude xong đợt này"
+                        "Đã dịch bằng Claude"
                     } else {
                         "Chưa dịch hết (bị dừng, chạm giới hạn USD hoặc còn câu hỏng, xem nhật ký) – bấm lại để dịch tiếp"
                     },
@@ -935,6 +944,19 @@ impl TrangVietHoa {
                     vcd::TEN_GOI
                 ))
             }),
+            Some("ruong") => self.chay_cd("Đang tạo mod hiện rương", |cd, _| {
+                let ra = duong_dan::desktop().join("Mod_HienRuong");
+                let ds = vcd::tao_mod_ruong(&cd.thu_muc_game, &ra).map_err(|e| e.to_string())?;
+                duong_dan::mo_explorer(&ra);
+                Ok(format!("Đã tạo mod tại {}\n{}", ra.display(), ds.join("\n")))
+            }),
+            Some("bang") => self.chay_cd("Đang xuất bảng thú cưỡi và rương", |cd, bc| {
+                let ra = duong_dan::desktop().join("BangThuCuoi_CrimsonDesert");
+                let ds = vcd::xuat_bang_thu_cuoi(&cd.thu_muc_game, &ra, &|s| bc.bao(s))
+                    .map_err(|e| e.to_string())?;
+                duong_dan::mo_explorer(&ra);
+                Ok(format!("Đã xuất {} file tại {}", ds.len(), ra.display()))
+            }),
             Some("tui") => self.chay_cd("Đang tạo mod tăng ô chứa đồ", |cd, _| {
                 let ra = duong_dan::desktop().join("Mod_TangO_CrimsonDesert");
                 let bc = cd.tao_mod_tui_do(&ra).map_err(|e| e.to_string())?;
@@ -950,7 +972,9 @@ impl TrangVietHoa {
 
     pub fn ve(&mut self, ui: &mut egui::Ui) {
         ui.heading("Việt hóa game");
-        ui.label("Chọn game > Dò file chữ > chọn file > dịch (offline / Claude) hoặc tự dịch bằng Excel > Ghi vào game.");
+        if self.cd.is_none() {
+            ui.label("Chọn game để dịch, kiểm tra bản dịch và cài vào game.");
+        }
         ui.add_space(8.0);
         if self.games.is_none() {
             if let Some(g) = self.dang_tim.lock().unwrap().take() {
