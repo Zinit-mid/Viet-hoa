@@ -1,7 +1,7 @@
 //! Việt hóa Crimson Desert (chuyển từ viet_hoa_cd.py): đọc chữ tiếng Anh (nhóm 0020) ngay trong
 //! thư mục game, dịch theo đợt (Claude / offline) vào bộ nhớ, xuất gói zip cho DMM;
 //! thêm mod tăng ô chứa đồ (inventory.staticinfobody, nhóm 0008).
-//! Không sửa file nào trong thư mục game.
+//! Bản thử zoom thêm hoặc di chuyển thư mục mod riêng, giữ nguyên tài nguyên gốc.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -786,4 +786,75 @@ pub fn xuat_bang_thu_cuoi(
         return Err(anyhow!("không thấy bảng thú cưỡi trong nhóm 0008"));
     }
     Ok(ra)
+}
+
+pub mod zoom {
+    use super::cd;
+    use anyhow::{ensure, Result};
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    const STOCK: &str = "6B3B552F45C67447C70A852E850A5F3681E3E7E7A7BFB70B42D19ED784355C86";
+    const ENTRY: &str = "ui/xml/gamemain/template/worldmapicon.thtml";
+    fn patch(s: &str) -> Result<String> {
+        ensure!(
+            format!("{:X}", Sha256::digest(s.as_bytes())) == STOCK,
+            "Sai mẫu worldmapicon của build 27311695"
+        );
+        let key = r#"<OverrideByProperty PropertyCondition="!Object !Vehicle !Abyss_Bridge_Gate !Tesla_Coil !Subinner_Map !Item_Visione_Memory_Chip_Boss !Management !Mission !Region_Housing" override-type="merge" changePoint="0.88 0.93 1 1" />"#;
+        ensure!(s.matches(key).count() == 1);
+        let mut rules = key.replace(
+            "!Object",
+            "!LevelTreasureBox !LevelTreasureBoxOpened !Object",
+        );
+        for tag in ["LevelTreasureBox", "LevelTreasureBoxOpened"] {
+            rules.push_str(if s.contains("\r\n") { "\r\n" } else { "\n" });
+            rules.push_str("\t\t");
+            rules.push_str(
+                &key.replace("!Object", &format!("{tag} !Object"))
+                    .replace("0.88 0.93", "0 0"),
+            );
+        }
+        Ok(s.replace(key, &rules))
+    }
+    pub fn install(game: &std::path::Path) -> Result<()> {
+        let root = game.join("0012");
+        let index = cd::doc_pamt(&root.join("0.pamt"))?;
+        let f = index
+            .iter()
+            .find(|f| format!("{}/{}{}", f.thu_muc, f.ten, f.duoi) == ENTRY)
+            .ok_or_else(|| anyhow::anyhow!("Thiếu {ENTRY}"))?;
+        let data = patch(&String::from_utf8(cd::doc_tep(&root, f)?)?)?;
+        let meta = serde_json::json!({
+    "format":"crimson_browser_mod_v1","schema_version":1,"kind":"ui_template_loose_mod","game":"Crimson Desert",
+    "id":"viet-hoa-chest-zoom-test","title":"Ruong - Zoom Test","name":"Ruong - Zoom Test","author":"Viet Hoa","version":"0.1.0","game_build":"27311695","enabled":true,"priority":2,"files_dir":"files","manager_targets":["universal"],"asset_count":1,"file_count":1,
+    "assets":[{"entry_path":ENTRY,"package_group":"0012","stock_sha256":STOCK,"sha256":format!("{:X}",Sha256::digest(data.as_bytes()))}],"conflicts":[ENTRY]});
+        let dest = game.join("mods/RuongZoom-27311695");
+        ensure!(
+            !dest.try_exists()?,
+            "Đã có RuongZoom-27311695 trong mods. Không ghi đè."
+        );
+        fs::create_dir_all(game.join("mods"))?;
+        let out = game.join(format!("RuongZoom-stage-{}", std::process::id()));
+        fs::create_dir(&out)?;
+        let file = out.join("files/0012").join(ENTRY);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, data)?;
+        fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&meta)?)?;
+        fs::rename(out, dest)?;
+        Ok(())
+    }
+
+    pub fn disable(game: &std::path::Path) -> Result<()> {
+        let dir = game.join("mods/RuongZoom-27311695");
+        let m: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+        ensure!(
+            m["id"] == "viet-hoa-chest-zoom-test",
+            "Không đúng mod thử, giữ nguyên thư mục"
+        );
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis();
+        fs::rename(dir, game.join(format!("RuongZoom-off-{now}")))?;
+        Ok(())
+    }
 }
