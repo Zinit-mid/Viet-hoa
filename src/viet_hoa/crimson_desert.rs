@@ -410,56 +410,34 @@ fn doc_chi_muc(h: &[u8]) -> Option<Vec<(String, usize, usize)>> {
 pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> {
     let nhom = thu_muc_game.join("0008");
     let ds = cd::doc_pamt(&nhom.join("0.pamt"))?;
-    let doc = |ten: &str| -> Result<(Vec<u8>, Vec<(String, usize, usize)>)> {
-        let tim = |duoi: &str| {
-            ds.iter()
-                .find(|f| f.ten == ten && f.duoi == duoi)
-                .ok_or_else(|| anyhow!("không thấy {ten}{duoi} trong nhóm 0008"))
-        };
-        let b = cd::doc_tep(&nhom, tim(".staticinfobody")?)?;
-        let h = cd::doc_tep(&nhom, tim(".staticinfoheader")?)?;
-        let ci = doc_chi_muc(&h)
-            .ok_or_else(|| anyhow!("không đọc được chỉ mục {ten} (game đổi cấu trúc)"))?;
-        Ok((b, ci))
+    let ten = "levelgimmicksceneobjectinfo";
+    let tim = |duoi: &str| {
+        ds.iter()
+            .find(|f| f.ten == ten && f.duoi == duoi)
+            .ok_or_else(|| anyhow!("không thấy {ten}{duoi} trong nhóm 0008"))
     };
-    let mut bao = Vec::new();
-    // 1. rương: số thực "bán kính hiện" (mặc định 2.0) trong bản ghi TreasureBox / TreasureBox_Sector
-    let (lg, ci) = doc("levelgimmicksceneobjectinfo")?;
-    let mut vt_kc: Vec<usize> = Vec::new();
+    let tep = tim(".staticinfobody")?;
+    let game_file = format!("{}/{}{}", tep.thu_muc, tep.ten, tep.duoi);
+    let lg = cd::doc_tep(&nhom, tep)?;
+    let h = cd::doc_tep(&nhom, tim(".staticinfoheader")?)?;
+    let ci = doc_chi_muc(&h).ok_or_else(|| anyhow!("Không đọc được chỉ mục {ten}"))?;
+    let mut bao = vec!["Giữ biểu tượng gốc. Tắt mod rương cũ, bật một mức rồi Mount Mods lại. Kiểm tra bộ lọc rương trên bản đồ lớn.".to_string()];
+    let mut vt_kc = Vec::new();
     for ten in ["TreasureBox", "TreasureBox_Sector"] {
-        let (_, o, sz) = ci
-            .iter()
-            .find(|x| x.0 == ten)
+        let (_, o, sz) = ci.iter().find(|x| x.0 == ten)
             .ok_or_else(|| anyhow!("không thấy bản ghi {ten}"))?;
-        let r = lg
-            .get(*o..*o + *sz)
-            .ok_or_else(|| anyhow!("bản ghi {ten} hỏng"))?;
-        let i = (30..r.len().saturating_sub(4).min(90))
-            .find(|&i| r[i..i + 4] == [0, 0, 0, 0x40])
-            .ok_or_else(|| anyhow!("không thấy bán kính hiện trong {ten} (game đổi cấu trúc)"))?;
-        vt_kc.push(*o + i);
-        bao.push(format!("+ {ten}: bán kính hiện ở byte {}", *o + i));
-    }
-    // 2. biểu tượng bản đồ: lớp bản đồ (byte 36) và cờ tự chuyển lớp vực sâu (byte 38)
-    let (um, ci) = doc("uimaptextureinfo")?;
-    let mut lop: Vec<(usize, String, u8, u8)> = Vec::new();
-    for ten in ["Gimmick_LevelTreasureBox", "Gimmick_LevelTreasureBoxOpened"] {
-        let (_, o, sz) = ci
-            .iter()
-            .find(|x| x.0 == ten)
-            .ok_or_else(|| anyhow!("không thấy biểu tượng {ten}"))?;
-        if *sz < 40 || um.len() < *o + 40 {
-            return Err(anyhow!("biểu tượng {ten} lạ"));
+        let r = lg.get(*o..*o + *sz).ok_or_else(|| anyhow!("bản ghi {ten} hỏng"))?;
+        // Build 27311695: u32(3) ngay trước f32(2.0). Không vá một số 2.0 bất kỳ.
+        let mut matches = r.windows(8).enumerate()
+            .filter(|(i, w)| (26..86).contains(i) && *w == [3, 0, 0, 0, 0, 0, 0, 0x40]);
+        let (i, _) = matches.next().ok_or_else(|| anyhow!("Không xác định được bán kính {ten}"))?;
+        if matches.next().is_some() || vt_kc.contains(&(*o + i + 4)) {
+            return Err(anyhow!("Vị trí bán kính {ten} không duy nhất"));
         }
-        let (l, c) = (um[*o + 36], um[*o + 38]);
-        if l > 5 || c > 1 {
-            return Err(anyhow!(
-                "biểu tượng {ten}: giá trị lạ ({l}/{c}) – game đổi cấu trúc"
-            ));
-        }
-        lop.push((*o, ten.to_string(), l, c));
-        bao.push(format!("+ {ten}: lớp {l}, tự chuyển {c}"));
+        vt_kc.push(*o + i + 4);
+        bao.push(format!("+ {ten}: bán kính ở byte {}", *o + i + 4));
     }
+    // Để game tự chọn lớp bản đồ thay vì ép lớp 5 và vô hiệu hóa chuyển lớp.
     std::fs::create_dir_all(thu_ra)?;
     for m in [15u32, 30, 50, 100, 200, 500, 1000, 2000, 3000] {
         let f = hex_bytes(&(m as f32).to_le_bytes());
@@ -467,18 +445,12 @@ pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> 
                 .iter()
                 .map(|o| serde_json::json!({"offset": o, "label": format!("Rương: khoảng hiện trên bản đồ -> {m} m"), "original": "00000040", "patched": f}))
                 .collect();
-        let mut c2: Vec<serde_json::Value> = Vec::new();
-        for (o, n, l, c) in &lop {
-            c2.push(serde_json::json!({"offset": o + 36, "label": format!("{n}: lớp bản đồ {l} -> 5"), "original": format!("{l:02X}"), "patched": "05"}));
-            c2.push(serde_json::json!({"offset": o + 38, "label": format!("{n}: tắt tự chuyển lớp vực sâu"), "original": format!("{c:02X}"), "patched": "00"}));
-        }
         let j = serde_json::json!({
-            "name": format!("Hiện rương trên bản đồ – {m}m"), "version": "CD2.06", "author": "Việt Hóa",
-            "description": format!("Rương chưa mở hiện trong bán kính {m} m trên bản đồ. Chỉ bật MỘT bản."),
+            "name": format!("Rương (biểu tượng gốc) – {m}m"), "version": "2.1.0", "author": "Việt Hóa",
+            "description": format!("Bán kính phát hiện rương {m} m trên bản đồ. Chỉ bật MỘT bản."),
             "dmm_v3upgrade_disable": "true",
             "patches": [
-                {"game_file": "gamedata/levelgimmicksceneobjectinfo.staticinfobody", "changes": c1},
-                {"game_file": "gamedata/uimaptextureinfo.staticinfobody", "changes": c2}
+                {"game_file": game_file, "changes": c1}
             ]
         });
         duong_dan::ghi_file(
