@@ -249,8 +249,11 @@ Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách
         for (dot, nhom) in DOT.iter().enumerate() {
             for &f in nhom.file {
                 if let Some(p) = self.nhom.get(f) {
-                    ds.extend(p.ds.iter().map(|x| x.2.as_str())
-                        .filter(|v| self.nen_dich(f, v, Some(dot))));
+                    ds.extend(
+                        p.ds.iter()
+                            .map(|x| x.2.as_str())
+                            .filter(|v| self.nen_dich(f, v, Some(dot))),
+                    );
                 }
             }
         }
@@ -424,13 +427,21 @@ pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> 
     let mut bao = vec!["Giữ biểu tượng gốc. Tắt mod rương cũ, bật một mức rồi Mount Mods lại. Kiểm tra bộ lọc rương trên bản đồ lớn.".to_string()];
     let mut vt_kc = Vec::new();
     for ten in ["TreasureBox", "TreasureBox_Sector"] {
-        let (_, o, sz) = ci.iter().find(|x| x.0 == ten)
+        let (_, o, sz) = ci
+            .iter()
+            .find(|x| x.0 == ten)
             .ok_or_else(|| anyhow!("không thấy bản ghi {ten}"))?;
-        let r = lg.get(*o..*o + *sz).ok_or_else(|| anyhow!("bản ghi {ten} hỏng"))?;
+        let r = lg
+            .get(*o..*o + *sz)
+            .ok_or_else(|| anyhow!("bản ghi {ten} hỏng"))?;
         // Build 27311695: u32(3) ngay trước f32(2.0). Không vá một số 2.0 bất kỳ.
-        let mut matches = r.windows(8).enumerate()
+        let mut matches = r
+            .windows(8)
+            .enumerate()
             .filter(|(i, w)| (26..86).contains(i) && *w == [3, 0, 0, 0, 0, 0, 0, 0x40]);
-        let (i, _) = matches.next().ok_or_else(|| anyhow!("Không xác định được bán kính {ten}"))?;
+        let (i, _) = matches
+            .next()
+            .ok_or_else(|| anyhow!("Không xác định được bán kính {ten}"))?;
         if matches.next().is_some() || vt_kc.contains(&(*o + i + 4)) {
             return Err(anyhow!("Vị trí bán kính {ten} không duy nhất"));
         }
