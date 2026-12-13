@@ -244,28 +244,28 @@ Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách
         !(DOT[d].chi_cau.contains(&f) && !la_cau(v))
     }
 
-    fn chuoi_cua_dot(&self, dot: usize) -> Vec<&str> {
-        DOT[dot]
-            .file
-            .iter()
-            .filter_map(|f| self.nhom.get(*f).map(|p| (f, p)))
-            .flat_map(|(f, p)| {
-                p.ds.iter()
-                    .map(|x| x.2.as_str())
-                    .filter(move |v| self.nen_dich(f, v, Some(dot)))
-            })
-            .collect()
+    fn chuoi_viet_hoa(&self) -> Vec<&str> {
+        let mut ds = Vec::new();
+        for (dot, nhom) in DOT.iter().enumerate() {
+            for &f in nhom.file {
+                if let Some(p) = self.nhom.get(f) {
+                    ds.extend(p.ds.iter().map(|x| x.2.as_str())
+                        .filter(|v| self.nen_dich(f, v, Some(dot))));
+                }
+            }
+        }
+        ds
     }
 
-    /// Các câu (không trùng) của đợt chưa có trong bộ nhớ.
-    pub fn cau_can_dich(&self, dot: usize) -> Vec<String> {
-        self.viec.cau_can_dich(self.chuoi_cua_dot(dot))
+    /// Gộp cả ba nhóm trước khi lọc bộ nhớ và loại câu trùng.
+    pub fn cau_can_dich(&self) -> Vec<String> {
+        self.viec.cau_can_dich(self.chuoi_viet_hoa())
     }
 
-    /// (tổng câu khác nhau, đã dịch, còn, ký tự còn)
-    pub fn thong_ke(&self, dot: usize) -> (usize, usize, usize, usize) {
-        let tat_ca: std::collections::HashSet<&str> = self.chuoi_cua_dot(dot).into_iter().collect();
-        let con = self.cau_can_dich(dot);
+    pub fn thong_ke(&self) -> (usize, usize, usize, usize) {
+        let ds = self.chuoi_viet_hoa();
+        let tat_ca: std::collections::HashSet<&str> = ds.iter().copied().collect();
+        let con = self.viec.cau_can_dich(ds);
         let da = {
             let bn = self.viec.bo_nho.lock().unwrap_or_else(|e| e.into_inner());
             tat_ca.iter().filter(|v| bn.contains_key(**v)).count()
@@ -645,9 +645,7 @@ mod tests {
     fn cd_that() {
         let g = PathBuf::from(std::env::var("CD").unwrap());
         let v = CrimsonDesert::nap(&g).unwrap();
-        for d in 0..3 {
-            println!("{} => {:?}", DOT[d].ten, v.thong_ke(d));
-        }
+        println!("Việt hóa chữ => {:?}", v.thong_ke());
         let ra = std::env::temp_dir().join("viet_hoa_thu_cd");
         let _ = std::fs::remove_dir_all(&ra);
         std::fs::create_dir_all(&ra).unwrap();
