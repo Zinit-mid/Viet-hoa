@@ -2,7 +2,6 @@
 
 use eframe::egui::{self, Color32, RichText};
 
-
 const BAN_DO_ONLINE: &[(&str, &str, &str)] = &[
     (
         "Bản đồ MapMaster",
