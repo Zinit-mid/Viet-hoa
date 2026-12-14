@@ -734,8 +734,8 @@ impl TrangVietHoa {
                 ui.label("Thoát game trước khi cài hoặc gỡ. Các gói xuất thủ công được lưu trên Desktop.");
                 for (id, title, detail, button, color) in [
                     ("ruong", "Hiện rương trên bản đồ", "9 mức từ 15 đến 3.000 m. Chỉ bật một mức và tắt TreasureSeeker.", "Tạo mod hiện rương", crate::kieu::TIM),
-                    ("zoom_on", "Rương khi thu phóng · Thử nghiệm", "Build 27311695. Tắt Extended Map Icon Visibility và giữ một mức bán kính. Cài vào mods rồi Mount Mods trong DMM.", "Cài thử hiện rương", crate::kieu::TIM),
-                    ("zoom_off", "Khôi phục bản đồ", "Chuyển bản thử ra ngoài mods, giữ lại mod bán kính và Việt hóa. Sau đó Mount Mods lại.", "Gỡ bản thử rương", crate::kieu::XANH_BIEN),
+                    ("zoom_on", "Rương khi thu phóng · Thử nghiệm", "Build 27311695. Tắt Extended Map Icon Visibility và giữ một mức bán kính. Dùng Import trong DMM để nhập RuongZoom_DMM.zip từ Desktop.", "Xuất ZIP rương cho DMM", crate::kieu::TIM),
+                    ("zoom_off", "Khôi phục bản đồ", "Chỉ gỡ thư mục thử v0.6.37. Với gói ZIP mới, tắt RuongZoom_DMM trong DMM rồi Mount Mods lại.", "Gỡ Zoom cũ v0.6.37", crate::kieu::XANH_BIEN),
                     ("tui", "Tăng ô chứa đồ", "AnToan · Balo 732 ô, kho và tủ 1.440 ô. TatCa · Balo 1.440 ô. Chỉ nhập một bản và sao lưu dữ liệu chơi trước khi dùng.", "Tạo mod tăng ô chứa đồ", crate::kieu::XANH),
                     ("bang", "Thú cưỡi và rương", "Xuất bảng dữ liệu để làm mod. Công cụ chỉ đọc game và chưa tạo mod bắt ngựa.", "Xuất bảng dữ liệu", crate::kieu::XANH_BIEN),
                 ] {
@@ -946,9 +946,10 @@ impl TrangVietHoa {
                     vcd::TEN_GOI
                 ))
             }),
-            Some("zoom_on") => self.chay_cd("Đang cài bản thử rương", |cd, _| {
-                vcd::zoom::install(&cd.thu_muc_game).map_err(|e| format!("{e:#}"))?;
-                Ok("Đã thêm RuongZoom-27311695 vào mods. Bật Ruong - Zoom Test trong DMM, chọn Mount Mods rồi thử thu phóng bản đồ gần rương chưa mở.".to_string())
+            Some("zoom_on") => self.chay_cd("Đang xuất ZIP rương", |cd, _| {
+                let zip = duong_dan::desktop().join("RuongZoom_DMM.zip");
+                vcd::zoom::export(&cd.thu_muc_game, &zip).map_err(|e| format!("{e:#}"))?;
+                Ok(format!("Đã xuất {}. Trong DMM chọn Import, nhập ZIP và một JSON bán kính, bật cả hai rồi Mount Mods.", zip.display()))
             }),
             Some("zoom_off") => self.chay_cd("Đang gỡ bản thử rương", |cd, _| {
                 vcd::zoom::disable(&cd.thu_muc_game).map_err(|e| format!("{e:#}"))?;
