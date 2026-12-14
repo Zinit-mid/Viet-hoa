@@ -408,9 +408,14 @@ fn doc_chi_muc(h: &[u8]) -> Option<Vec<(String, usize, usize)>> {
     None
 }
 
-/// Tạo mod "hiện rương trên bản đồ" cho đúng bản game đang cài (9 mức: 15…3000 m), JSON vá byte cho DMM.
-/// Tìm bản ghi theo TÊN nên game cập nhật chỉ cần bấm tạo lại. Bật MỘT mức duy nhất trong DMM.
-pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> {
+/// Tạo MỘT bản mod "hiện rương hiếm trên bản đồ" với khoảng cách tùy chọn (mét), JSON vá byte cho DMM.
+/// Tìm bản ghi theo TÊN nên game cập nhật chỉ cần bấm tạo lại.
+pub fn tao_mod_ruong(
+    thu_muc_game: &Path,
+    thu_ra: &Path,
+    khoang_cach_m: u32,
+) -> Result<Vec<String>> {
+    anyhow::ensure!(khoang_cach_m > 0, "Khoảng cách hiển thị phải lớn hơn 0 m");
     let nhom = thu_muc_game.join("0008");
     let ds = cd::doc_pamt(&nhom.join("0.pamt"))?;
     let ten = "levelgimmicksceneobjectinfo";
@@ -424,7 +429,9 @@ pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> 
     let lg = cd::doc_tep(&nhom, tep)?;
     let h = cd::doc_tep(&nhom, tim(".staticinfoheader")?)?;
     let ci = doc_chi_muc(&h).ok_or_else(|| anyhow!("Không đọc được chỉ mục {ten}"))?;
-    let mut bao = vec!["Giữ biểu tượng gốc. Tắt mod rương cũ, bật một mức rồi Mount Mods lại. Kiểm tra bộ lọc rương trên bản đồ lớn.".to_string()];
+    let mut bao = vec![format!(
+        "Đã tạo 1 bản mod hiện rương hiếm ({khoang_cach_m} m). Tắt mod rương cũ, bật bản này rồi Mount Mods lại trong DMM."
+    )];
     let mut vt_kc = Vec::new();
     for ten in ["TreasureBox", "TreasureBox_Sector"] {
         let (_, o, sz) = ci
@@ -434,7 +441,7 @@ pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> 
         let r = lg
             .get(*o..*o + *sz)
             .ok_or_else(|| anyhow!("bản ghi {ten} hỏng"))?;
-        // Build 27311695: u32(3) ngay trước f32(2.0). Không vá một số 2.0 bất kỳ.
+        // u32(3) ngay trước f32(2.0). Không vá một số 2.0 bất kỳ.
         let mut matches = r
             .windows(8)
             .enumerate()
@@ -450,25 +457,32 @@ pub fn tao_mod_ruong(thu_muc_game: &Path, thu_ra: &Path) -> Result<Vec<String>> 
     }
     // Để game tự chọn lớp bản đồ thay vì ép lớp 5 và vô hiệu hóa chuyển lớp.
     std::fs::create_dir_all(thu_ra)?;
-    for m in [15u32, 30, 50, 100, 200, 500, 1000, 2000, 3000] {
-        let f = hex_bytes(&(m as f32).to_le_bytes());
-        let c1: Vec<serde_json::Value> = vt_kc
-                .iter()
-                .map(|o| serde_json::json!({"offset": o, "label": format!("Rương: khoảng hiện trên bản đồ -> {m} m"), "original": "00000040", "patched": f}))
-                .collect();
-        let j = serde_json::json!({
-            "name": format!("Rương (biểu tượng gốc) – {m}m"), "version": "2.1.0", "author": "Việt Hóa",
-            "description": format!("Bán kính phát hiện rương {m} m trên bản đồ. Chỉ bật MỘT bản."),
-            "dmm_v3upgrade_disable": "true",
-            "patches": [
-                {"game_file": game_file, "changes": c1}
-            ]
-        });
-        duong_dan::ghi_file(
-            &thu_ra.join(format!("RuongHien_{m}m.json")),
-            serde_json::to_string_pretty(&j)?.as_bytes(),
-        )?;
-    }
+    let f = hex_bytes(&(khoang_cach_m as f32).to_le_bytes());
+    let c1: Vec<serde_json::Value> = vt_kc
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "offset": o,
+                "label": format!("Rương hiếm: khoảng hiện trên bản đồ -> {khoang_cach_m} m"),
+                "original": "00000040",
+                "patched": f
+            })
+        })
+        .collect();
+    let j = serde_json::json!({
+        "name": format!("Hiện rương hiếm – {khoang_cach_m}m"),
+        "version": "3.0.0",
+        "author": "Việt Hóa",
+        "description": format!("Hiện rương hiếm trên bản đồ trong bán kính {khoang_cach_m} m (giữ biểu tượng gốc)."),
+        "dmm_v3upgrade_disable": "true",
+        "patches": [
+            {"game_file": game_file, "changes": c1}
+        ]
+    });
+    duong_dan::ghi_file(
+        &thu_ra.join("RuongHiem.json"),
+        serde_json::to_string_pretty(&j)?.as_bytes(),
+    )?;
     Ok(bao)
 }
 

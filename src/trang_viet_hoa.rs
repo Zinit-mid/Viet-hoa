@@ -52,6 +52,7 @@ pub struct TrangVietHoa {
     /// Crimson Desert (công cụ riêng): đọc nền, None khi chưa đọc xong
     cd: Option<Arc<Mutex<Option<CrimsonDesert>>>>,
     cd_tab: u8,
+    cd_ruong_m: u32,
     cd_tk: Option<(usize, (usize, usize, usize, usize), f64)>,
     /// Tomb Raider (Rise / 2013 / Shadow)
     tr: Option<Arc<Mutex<Option<TombRaider>>>>,
@@ -139,6 +140,7 @@ impl Default for TrangVietHoa {
             hoi_tra_lai: false,
             cd: None,
             cd_tab: 0,
+            cd_ruong_m: 200,
             cd_tk: None,
             tr: None,
             tr_tk: None,
@@ -732,8 +734,49 @@ impl TrangVietHoa {
         } else if self.cd_tab == 1 {
             the(ui, "Mod Game", |ui| {
                 ui.label("Thoát game trước khi cài hoặc gỡ. Các gói xuất thủ công được lưu trên Desktop.");
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.label(crate::kieu::dam("Hiện rương hiếm trên bản đồ").size(18.0));
+                ui.label(
+                    RichText::new(
+                        "Tạo 1 bản mod duy nhất (RuongHiem.json) với khoảng cách bạn chọn. Tắt mod rương cũ và TreasureSeeker trước khi bật.",
+                    )
+                    .color(crate::kieu::CHU_PHU),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Khoảng cách hiển thị:");
+                    ui.add(
+                        egui::Slider::new(&mut self.cd_ruong_m, 10..=5000)
+                            .suffix(" m")
+                            .logarithmic(true),
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Chọn nhanh:").small().weak());
+                    for muc in [50u32, 100, 200, 500, 1000, 3000] {
+                        if ui
+                            .selectable_label(self.cd_ruong_m == muc, format!("{muc} m"))
+                            .clicked()
+                        {
+                            self.cd_ruong_m = muc;
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                let ten_nut = format!("Tạo mod hiện rương hiếm ({} m)", self.cd_ruong_m);
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    &ten_nut,
+                    "Đang xử lý",
+                    crate::kieu::TIM,
+                    !ban,
+                ) {
+                    lam = Some("ruong");
+                }
                 for (id, title, detail, button, color) in [
-                    ("ruong", "Hiện rương trên bản đồ", "9 mức từ 15 đến 3.000 m. Chỉ bật một mức và tắt TreasureSeeker.", "Tạo mod hiện rương", crate::kieu::TIM),
                     ("zoom_on", "Rương khi thu phóng · Thử nghiệm", "Build 27311695. Tắt Extended Map Icon Visibility và giữ một mức bán kính. Cài vào mods rồi Mount Mods trong DMM.", "Cài thử hiện rương", crate::kieu::TIM),
                     ("zoom_off", "Khôi phục bản đồ", "Chuyển bản thử ra ngoài mods, giữ lại mod bán kính và Việt hóa. Sau đó Mount Mods lại.", "Gỡ bản thử rương", crate::kieu::XANH_BIEN),
                     ("tui", "Tăng ô chứa đồ", "AnToan · Balo 732 ô, kho và tủ 1.440 ô. TatCa · Balo 1.440 ô. Chỉ nhập một bản và sao lưu dữ liệu chơi trước khi dùng.", "Tạo mod tăng ô chứa đồ", crate::kieu::XANH),
@@ -954,12 +997,23 @@ impl TrangVietHoa {
                 vcd::zoom::disable(&cd.thu_muc_game).map_err(|e| format!("{e:#}"))?;
                 Ok("Đã chuyển bản thử ra ngoài mods. Chọn Mount Mods lại trong DMM.".to_string())
             }),
-            Some("ruong") => self.chay_cd("Đang tạo mod hiện rương", |cd, _| {
-                let ra = duong_dan::desktop().join("Mod_HienRuong");
-                let ds = vcd::tao_mod_ruong(&cd.thu_muc_game, &ra).map_err(|e| e.to_string())?;
-                duong_dan::mo_explorer(&ra);
-                Ok(format!("Đã tạo mod tại {}\n{}", ra.display(), ds.join("\n")))
-            }),
+            Some("ruong") => {
+                let m = self.cd_ruong_m;
+                self.chay_cd(
+                    &format!("Đang tạo mod hiện rương hiếm ({m} m)"),
+                    move |cd, _| {
+                        let ra = duong_dan::desktop().join("Mod_HienRuongHiem");
+                        let ds = vcd::tao_mod_ruong(&cd.thu_muc_game, &ra, m)
+                            .map_err(|e| e.to_string())?;
+                        duong_dan::mo_explorer(&ra);
+                        Ok(format!(
+                            "Đã tạo mod tại {}\n{}",
+                            ra.display(),
+                            ds.join("\n")
+                        ))
+                    },
+                );
+            }
             Some("bang") => self.chay_cd("Đang xuất bảng thú cưỡi và rương", |cd, bc| {
                 let ra = duong_dan::desktop().join("BangThuCuoi_CrimsonDesert");
                 let ds = vcd::xuat_bang_thu_cuoi(&cd.thu_muc_game, &ra, &|s| bc.bao(s))
