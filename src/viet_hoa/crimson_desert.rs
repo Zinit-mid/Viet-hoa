@@ -816,7 +816,7 @@ pub mod zoom {
         }
         Ok(s.replace(key, &rules))
     }
-    pub fn install(game: &std::path::Path) -> Result<()> {
+    pub fn export(game: &std::path::Path, output: &std::path::Path) -> Result<()> {
         let root = game.join("0012");
         let index = cd::doc_pamt(&root.join("0.pamt"))?;
         let f = index
@@ -824,23 +824,17 @@ pub mod zoom {
             .find(|f| format!("{}/{}{}", f.thu_muc, f.ten, f.duoi) == ENTRY)
             .ok_or_else(|| anyhow::anyhow!("Thiếu {ENTRY}"))?;
         let data = patch(&String::from_utf8(cd::doc_tep(&root, f)?)?)?;
-        let meta = serde_json::json!({
-    "format":"crimson_browser_mod_v1","schema_version":1,"kind":"ui_template_loose_mod","game":"Crimson Desert",
-    "id":"viet-hoa-chest-zoom-test","title":"Ruong - Zoom Test","name":"Ruong - Zoom Test","author":"Viet Hoa","version":"0.1.0","game_build":"27311695","enabled":true,"priority":2,"files_dir":"files","manager_targets":["universal"],"asset_count":1,"file_count":1,
-    "assets":[{"entry_path":ENTRY,"package_group":"0012","stock_sha256":STOCK,"sha256":format!("{:X}",Sha256::digest(data.as_bytes()))}],"conflicts":[ENTRY]});
-        let dest = game.join("mods/RuongZoom-27311695");
-        ensure!(
-            !dest.try_exists()?,
-            "Đã có RuongZoom-27311695 trong mods. Không ghi đè."
-        );
-        fs::create_dir_all(game.join("mods"))?;
-        let out = game.join(format!("RuongZoom-stage-{}", std::process::id()));
-        fs::create_dir(&out)?;
-        let file = out.join("files/0012").join(ENTRY);
-        fs::create_dir_all(file.parent().unwrap())?;
-        fs::write(file, data)?;
-        fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&meta)?)?;
-        fs::rename(out, dest)?;
+        use std::io::{Read, Write};
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let name = format!("RuongZoom_DMM/0012/{ENTRY}");
+        archive.start_file(&name, zip::write::SimpleFileOptions::default())?;
+        archive.write_all(data.as_bytes())?;
+        let bytes = archive.finish()?.into_inner();
+        let mut check = zip::ZipArchive::new(std::io::Cursor::new(&bytes))?;
+        let mut actual = String::new();
+        check.by_name(&name)?.read_to_string(&mut actual)?;
+        ensure!(actual == data, "Gói Zoom không khớp dữ liệu đã tạo");
+        crate::duong_dan::ghi_file(output, &bytes)?;
         Ok(())
     }
 
