@@ -231,12 +231,12 @@ pub fn mo_explorer(p: &Path) {
 /// Desktop thật người dùng đang thấy (kể cả khi OneDrive chuyển Desktop).
 pub fn desktop() -> PathBuf {
     for p in [
-        std::env::var("OneDrive")
-            .ok()
-            .map(|o| PathBuf::from(o).join("Desktop")),
         std::env::var("USERPROFILE")
             .ok()
             .map(|u| PathBuf::from(u).join("Desktop")),
+        std::env::var("OneDrive")
+            .ok()
+            .map(|o| PathBuf::from(o).join("Desktop")),
     ]
     .into_iter()
     .flatten()
