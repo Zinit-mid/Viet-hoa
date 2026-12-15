@@ -241,9 +241,12 @@ pub fn gioi_theo_ten(g: &str) -> Option<bool> {
     }
 }
 
-/// (nữ, nam) của giọng gốc: cao độ rõ ràng thì theo cao độ; không đo được hoặc lưng chừng
-/// (160–175 Hz) thì theo mã trong tên giọng.
+/// (nữ, nam) của giọng gốc: nhân vật đặc biệt ép sẵn giới tính; còn lại cao độ rõ ràng thì theo cao độ,
+/// không đo được hoặc lưng chừng (160–175 Hz) thì theo mã trong tên giọng.
 fn gioi_giong_goc(g: &str, f0: Option<f64>) -> (bool, bool) {
+    if matches!(g, "unique_thefaceless") {
+        return (true, false);
+    }
     if la_nu(f0) || la_nam(f0) {
         return (la_nu(f0), la_nam(f0));
     }
