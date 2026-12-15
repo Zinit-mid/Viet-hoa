@@ -82,6 +82,29 @@ const DU_LIEU: &[(&str, &str, &str, &str, &str)] = &[
 pub struct TrangBanDo {
     nhom: &'static str,
     tim: String,
+    da_lay: std::collections::BTreeSet<String>,
+    an_da_lay: bool,
+}
+
+fn tep_da_lay() -> std::path::PathBuf {
+    crate::duong_dan::du_lieu().join("ban_do_da_lay.json")
+}
+
+fn doc_da_lay() -> std::collections::BTreeSet<String> {
+    std::fs::read(tep_da_lay())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn luu_da_lay(ds: &std::collections::BTreeSet<String>) {
+    let tep = tep_da_lay();
+    if let Some(cha) = tep.parent() {
+        let _ = std::fs::create_dir_all(cha);
+    }
+    if let Ok(b) = serde_json::to_vec_pretty(ds) {
+        let _ = std::fs::write(&tep, b);
+    }
 }
 
 impl Default for TrangBanDo {
@@ -89,8 +112,33 @@ impl Default for TrangBanDo {
         Self {
             nhom: "tat_ca",
             tim: String::new(),
+            da_lay: doc_da_lay(),
+            an_da_lay: false,
         }
     }
+}
+
+fn ma_hoa_url(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn link_vi_tri(ten: &str, vung: &str) -> String {
+    let tu_khoa = if vung.is_empty() || vung.starts_with('(') {
+        format!("Crimson Desert {ten} location guide")
+    } else {
+        format!("Crimson Desert {ten} {vung} location guide")
+    };
+    format!("https://www.google.com/search?q={}", ma_hoa_url(&tu_khoa))
 }
 
 fn mo_web(url: &str) {
@@ -102,7 +150,7 @@ fn mo_web(url: &str) {
 impl TrangBanDo {
     pub fn ve(&mut self, ui: &mut egui::Ui) {
         ui.heading("Bản đồ Crimson Desert");
-        ui.label("Vị trí ngựa / thú cưỡi huyền thoại, rương và két sắt đồ xịn. Tên địa danh giữ tiếng Anh như trong game để dễ tìm trên bản đồ.");
+        ui.label("Vị trí ngựa / thú cưỡi huyền thoại, rương và két sắt đồ xịn. Nhấp vào tên mục hoặc nút 'Xem vị trí' để mở hướng dẫn vị trí chi tiết.");
         ui.add_space(8.0);
         crate::kieu::khoi(ui, "BẢN ĐỒ TRỰC TUYẾN", |ui| {
             for (ten, mo_ta, url) in BAN_DO_ONLINE {
@@ -122,19 +170,30 @@ impl TrangBanDo {
                     }
                 }
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Tìm:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.tim)
-                        .desired_width(260.0)
+                        .desired_width(240.0)
                         .hint_text("tên, vùng, vị trí..."),
+                );
+                ui.checkbox(&mut self.an_da_lay, "Ẩn mục đã lấy");
+                ui.label(
+                    RichText::new(format!("Đã lấy: {} / {}", self.da_lay.len(), DU_LIEU.len()))
+                        .small()
+                        .color(crate::kieu::XANH),
                 );
             });
             ui.add_space(6.0);
             let tim = self.tim.trim().to_lowercase();
             let mut dem = 0;
+            let mut thay_doi = false;
             for (nhom, ten, vung, vi_tri, cach) in DU_LIEU {
                 if self.nhom != "tat_ca" && self.nhom != *nhom {
+                    continue;
+                }
+                let mut xong = self.da_lay.contains(*ten);
+                if self.an_da_lay && xong {
                     continue;
                 }
                 if !tim.is_empty()
@@ -147,7 +206,31 @@ impl TrangBanDo {
                 dem += 1;
                 ui.group(|ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(*ten).strong().size(16.0));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.checkbox(&mut xong, "Đã lấy").changed() {
+                            if xong {
+                                self.da_lay.insert((*ten).to_string());
+                            } else {
+                                self.da_lay.remove(*ten);
+                            }
+                            thay_doi = true;
+                        }
+                        let mut tieu_de = RichText::new(*ten).strong().size(16.0);
+                        if xong {
+                            tieu_de = tieu_de.strikethrough().color(crate::kieu::CHU_MO);
+                        }
+                        if ui
+                            .add(egui::Label::new(tieu_de).sense(egui::Sense::click()))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Nhấp để mở link hướng dẫn vị trí")
+                            .clicked()
+                        {
+                            mo_web(&link_vi_tri(ten, vung));
+                        }
+                        if ui.small_button("Xem vị trí").clicked() {
+                            mo_web(&link_vi_tri(ten, vung));
+                        }
+                    });
                     if !vung.is_empty() {
                         ui.label(RichText::new(format!("Vùng: {vung}")).color(Color32::LIGHT_BLUE));
                     }
@@ -158,6 +241,9 @@ impl TrangBanDo {
                         );
                     }
                 });
+            }
+            if thay_doi {
+                luu_da_lay(&self.da_lay);
             }
             if dem == 0 {
                 ui.label("Không có mục nào khớp.");
