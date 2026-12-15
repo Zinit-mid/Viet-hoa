@@ -263,6 +263,126 @@ fn la_nam(f: Option<f64>) -> bool {
     f.is_some_and(|f| f <= 160.0)
 }
 
+/// Đọc danh sách nhân vật/boss (mục "A") trong `<lv>\giong_rieng\phan_bo.json`
+/// và danh sách file `.wav` có sẵn trong `<lv>\giong_rieng\`.
+pub fn doc_phan_bo_a(thu_muc_lv: &Path) -> (Vec<(String, String)>, Vec<String>) {
+    let goc = thu_muc_lv.join("giong_rieng");
+    let mut ds: Vec<(String, String)> = std::fs::read(goc.join("phan_bo.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|j| j.get("A")?.as_object().cloned())
+        .map(|m| {
+            m.into_iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    ds.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut wav: Vec<String> = std::fs::read_dir(&goc)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let ten = e.file_name().to_string_lossy().into_owned();
+            (e.path().is_file() && ten.to_lowercase().ends_with(".wav")).then_some(ten)
+        })
+        .collect();
+    wav.sort();
+    (ds, wav)
+}
+
+/// Gán giọng `.wav` cho 1 nhân vật/boss trong mục "A" của `phan_bo.json`
+/// và ghi vào `_tay.A` để tự sửa giới tính không ghi đè.
+pub fn gan_giong_a(thu_muc_lv: &Path, nhan_vat: &str, giong_wav: &str) -> Result<()> {
+    let tep = thu_muc_lv.join("giong_rieng").join("phan_bo.json");
+    let mut pb: serde_json::Value = if tep.is_file() {
+        serde_json::from_slice(&std::fs::read(&tep)?)?
+    } else {
+        serde_json::json!({"A": {}, "B": {}})
+    };
+    let root = pb
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("phan_bo.json không hợp lệ"))?;
+    let muc_a = root
+        .entry("A")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("mục A trong phan_bo.json không hợp lệ"))?;
+    muc_a.insert(nhan_vat.to_string(), serde_json::json!(giong_wav));
+
+    let tay = root
+        .entry("_tay")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut();
+    if let Some(tay) = tay {
+        let arr = tay
+            .entry("A")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut();
+        if let Some(arr) = arr {
+            if !arr.iter().any(|v| v.as_str() == Some(nhan_vat)) {
+                arr.push(serde_json::json!(nhan_vat));
+            }
+        }
+    }
+    if let Some(cha) = tep.parent() {
+        std::fs::create_dir_all(cha)?;
+    }
+    std::fs::write(&tep, serde_json::to_vec_pretty(&pb)?)?;
+    Ok(())
+}
+
+/// Tên gọi khác của một số boss/nhân vật có mã nội bộ khác tên hiển thị trong game.
+fn biet_danh_nv(ten_ma: &str) -> &'static str {
+    match ten_ma {
+        "unique_thefaceless" => "the masked liberator kali faceless",
+        "unique_goldenmaskman" => "golden mask man",
+        _ => "",
+    }
+}
+
+fn chuan_hoa_tim(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Khớp gần đúng tên nhân vật/boss (điểm càng nhỏ càng khớp; None = không khớp).
+pub fn khop_gan_dung(truy_van: &str, ten_ma: &str) -> Option<usize> {
+    let q = chuan_hoa_tim(truy_van);
+    if q.is_empty() {
+        return Some(0);
+    }
+    let bo_dau = ten_ma.strip_prefix("unique_").unwrap_or(ten_ma);
+    let biet_danh = biet_danh_nv(ten_ma);
+    let dich = chuan_hoa_tim(&format!("{bo_dau} {biet_danh}"));
+
+    if let Some(pos) = dich.find(&q) {
+        return Some(pos);
+    }
+    let tu: Vec<String> = truy_van
+        .split_whitespace()
+        .map(chuan_hoa_tim)
+        .filter(|w| !w.is_empty())
+        .collect();
+    if !tu.is_empty() && tu.iter().all(|w| dich.contains(w.as_str())) {
+        return Some(100);
+    }
+    // Khớp theo thứ tự ký tự (subsequence), vd: "fcles" -> "thefaceless"
+    let mut it = dich.chars().enumerate();
+    let mut diem = 200usize;
+    let mut truoc = 0usize;
+    for ch in q.chars() {
+        let (idx, _) = it.find(|&(_, c)| c == ch)?;
+        diem += idx.saturating_sub(truoc);
+        truoc = idx + 1;
+    }
+    Some(diem)
+}
+
 impl CrimsonDesert {
     /// {người nói: [câu]} của phần 'A' (nhân vật có tên) hoặc 'B' (dân thường).
     pub fn ke_hoach_long_tieng(
