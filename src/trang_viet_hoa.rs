@@ -56,6 +56,8 @@ pub struct TrangVietHoa {
     cd_mod_ra: Option<PathBuf>,
     cd_tim_nv: String,
     cd_pb_cache: Option<(PathBuf, Vec<(String, String)>, Vec<String>)>,
+    cd_mo_gan_giong: bool,
+    cd_chi_boss: bool,
     cd_tk: Option<(usize, (usize, usize, usize, usize), f64)>,
     /// Tomb Raider (Rise / 2013 / Shadow)
     tr: Option<Arc<Mutex<Option<TombRaider>>>>,
@@ -147,6 +149,8 @@ impl Default for TrangVietHoa {
             cd_mod_ra: None,
             cd_tim_nv: String::new(),
             cd_pb_cache: None,
+            cd_mo_gan_giong: false,
+            cd_chi_boss: false,
             cd_tk: None,
             tr: None,
             tr_tk: None,
@@ -878,126 +882,181 @@ impl TrangVietHoa {
                         lam = Some("sao_luu");
                     }
                 });
+                ui.add_space(6.0);
+                if ui
+                    .button("Gán giọng từng nhân vật / Boss (mở bảng lớn)...")
+                    .clicked()
+                {
+                    self.cd_mo_gan_giong = true;
+                    self.cd_pb_cache = None;
+                }
+                ui.add_space(4.0);
                 ui.label(RichText::new("Cần dịch chữ trước. Giọng mẫu lấy từ chính giọng gốc của từng người (hoặc giọng riêng trong giong_rieng\\phan_bo.json). Rất lâu và nặng (hàng chục GB): tắt game, đóng VieNeu, cắm sạc. Chạy lại = làm tiếp. Xong ra Desktop file LongTieng_*.zip > DMM Import, bật, Mount Mods.").small().weak());
             });
-            ui.add_space(8.0);
-            if self
-                .cd_pb_cache
-                .as_ref()
-                .is_none_or(|(p, _, _)| p != &lv_cd)
-            {
-                let (ds, wav) = crate::viet_hoa::cd_giong::doc_phan_bo_a(&lv_cd);
-                self.cd_pb_cache = Some((lv_cd.clone(), ds, wav));
-            }
-            let mut tai_lai = false;
-            let mut doi_giong: Option<(String, String)> = None;
-            the(ui, "GÁN GIỌNG NHÂN VẬT / BOSS (PHẦN A)", |ui| {
-                ui.label(
-                    RichText::new(
-                        "Gõ tên nhân vật hoặc boss (chỉ cần gần đúng) để tìm nhanh và đổi giọng. Sau khi đổi, bấm 'Lồng nhân vật có tên (A)' để lồng lại riêng nhân vật đó.",
-                    )
-                    .small()
-                    .weak(),
-                );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label("Tìm tên:");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.cd_tim_nv)
-                            .desired_width(260.0)
-                            .hint_text("vd: kliff, faceless, masked liberator, witch..."),
-                    );
-                    if !self.cd_tim_nv.is_empty() && ui.button("Xóa").clicked() {
-                        self.cd_tim_nv.clear();
-                    }
-                    if ui.button("Tải lại").clicked() {
-                        tai_lai = true;
-                    }
-                });
-                ui.add_space(6.0);
-                if let Some((_, ds, wav)) = self.cd_pb_cache.as_ref() {
-                    if ds.is_empty() {
+            if self.cd_mo_gan_giong {
+                if self
+                    .cd_pb_cache
+                    .as_ref()
+                    .is_none_or(|(p, _, _)| p != &lv_cd)
+                {
+                    let (ds, wav) = crate::viet_hoa::cd_giong::doc_phan_bo_a(&lv_cd);
+                    self.cd_pb_cache = Some((lv_cd.clone(), ds, wav));
+                }
+                let mut mo = self.cd_mo_gan_giong;
+                let mut tai_lai = false;
+                let mut doi_giong: Option<(String, String)> = None;
+                egui::Window::new("Gán giọng nhân vật / Boss (Phần A)")
+                    .id(egui::Id::new("cd_win_gan_giong"))
+                    .open(&mut mo)
+                    .resizable(true)
+                    .collapsible(false)
+                    .default_size([980.0, 640.0])
+                    .min_size([720.0, 420.0])
+                    .show(ui.ctx(), |ui| {
                         ui.label(
                             RichText::new(
-                                "Chưa có dữ liệu trong giong_rieng\\phan_bo.json (mục A).",
+                                "Gõ tên nhân vật hoặc boss (chỉ cần gần đúng) để tìm nhanh và đổi giọng. Sau khi đổi, đóng bảng và bấm 'Lồng nhân vật có tên (A)' để lồng lại riêng nhân vật đó.",
                             )
-                            .weak(),
-                        );
-                    } else if wav.is_empty() {
-                        ui.label(
-                            RichText::new("Chưa có file giọng .wav nào trong thư mục giong_rieng.")
-                                .weak(),
-                        );
-                    } else {
-                        let mut khop: Vec<(usize, &str, &str)> = ds
-                            .iter()
-                            .filter_map(|(nv, g)| {
-                                crate::viet_hoa::cd_giong::khop_gan_dung(&self.cd_tim_nv, nv)
-                                    .map(|diem| (diem, nv.as_str(), g.as_str()))
-                            })
-                            .collect();
-                        khop.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
-                        let tong = khop.len();
-                        let gioi_han = if self.cd_tim_nv.trim().is_empty() {
-                            20
-                        } else {
-                            40
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "Hiển thị {} / {} nhân vật khớp",
-                                tong.min(gioi_han),
-                                tong
-                            ))
                             .small()
                             .weak(),
                         );
-                        ui.add_space(4.0);
-                        egui::ScrollArea::vertical()
-                            .id_salt("cd_gan_giong_nv")
-                            .max_height(260.0)
-                            .show(ui, |ui| {
-                                for (_, nv, g_cu) in khop.into_iter().take(gioi_han) {
-                                    ui.horizontal(|ui| {
-                                        let ten_dep = nv.strip_prefix("unique_").unwrap_or(nv);
-                                        ui.label(crate::kieu::dam(ten_dep));
-                                        ui.label(RichText::new(format!("({nv})")).small().weak());
-                                        let mut chon = g_cu.to_string();
-                                        egui::ComboBox::from_id_salt(format!("cd_gv_{nv}"))
-                                            .selected_text(&chon)
-                                            .width(200.0)
-                                            .show_ui(ui, |ui| {
-                                                for f in wav {
-                                                    ui.selectable_value(&mut chon, f.clone(), f);
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Tìm tên:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.cd_tim_nv)
+                                    .desired_width(280.0)
+                                    .hint_text("vd: kliff, faceless, masked liberator, witch..."),
+                            );
+                            if !self.cd_tim_nv.is_empty() && ui.button("Xóa").clicked() {
+                                self.cd_tim_nv.clear();
+                            }
+                            ui.checkbox(&mut self.cd_chi_boss, "Chỉ hiện Boss");
+                            if ui.button("Tải lại").clicked() {
+                                tai_lai = true;
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        if let Some((_, ds, wav)) = self.cd_pb_cache.as_ref() {
+                            if ds.is_empty() {
+                                ui.label(
+                                    RichText::new(
+                                        "Chưa có dữ liệu trong giong_rieng\\phan_bo.json (mục A).",
+                                    )
+                                    .weak(),
+                                );
+                            } else if wav.is_empty() {
+                                ui.label(
+                                    RichText::new(
+                                        "Chưa có file giọng .wav nào trong thư mục giong_rieng.",
+                                    )
+                                    .weak(),
+                                );
+                            } else {
+                                let mut khop: Vec<(usize, bool, &str, &str)> = ds
+                                    .iter()
+                                    .filter_map(|(nv, g)| {
+                                        let boss = crate::viet_hoa::cd_giong::la_boss(nv, g);
+                                        if self.cd_chi_boss && !boss {
+                                            return None;
+                                        }
+                                        crate::viet_hoa::cd_giong::khop_gan_dung(
+                                            &self.cd_tim_nv,
+                                            nv,
+                                        )
+                                        .map(|diem| (diem, boss, nv.as_str(), g.as_str()))
+                                    })
+                                    .collect();
+                                khop.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(b.2)));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Tổng cộng {} nhân vật (cuộn xuống để xem hết)",
+                                        khop.len()
+                                    ))
+                                    .small()
+                                    .weak(),
+                                );
+                                ui.add_space(6.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt("cd_win_scroll_giong")
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        for hang in khop.chunks(3) {
+                                            ui.columns(3, |cols| {
+                                                for (idx, &(_, boss, nv, g_cu)) in
+                                                    hang.iter().enumerate()
+                                                {
+                                                    cols[idx].group(|ui| {
+                                                        ui.set_width(ui.available_width());
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            let ten_dep = nv
+                                                                .strip_prefix("unique_")
+                                                                .unwrap_or(nv);
+                                                            ui.label(crate::kieu::dam(ten_dep));
+                                                            if boss {
+                                                                ui.label(
+                                                                    RichText::new("[BOSS]")
+                                                                        .strong()
+                                                                        .small()
+                                                                        .color(crate::kieu::CAM),
+                                                                );
+                                                            }
+                                                        });
+                                                        ui.label(
+                                                            RichText::new(nv).small().weak(),
+                                                        );
+                                                        ui.add_space(2.0);
+                                                        let mut chon = g_cu.to_string();
+                                                        egui::ComboBox::from_id_salt(format!(
+                                                            "cd_gv_{nv}"
+                                                        ))
+                                                        .selected_text(&chon)
+                                                        .width(ui.available_width().min(240.0))
+                                                        .show_ui(ui, |ui| {
+                                                            for f in wav {
+                                                                ui.selectable_value(
+                                                                    &mut chon,
+                                                                    f.clone(),
+                                                                    f,
+                                                                );
+                                                            }
+                                                        });
+                                                        if chon != g_cu {
+                                                            doi_giong =
+                                                                Some((nv.to_string(), chon));
+                                                        }
+                                                    });
                                                 }
                                             });
-                                        if chon != g_cu {
-                                            doi_giong = Some((nv.to_string(), chon));
+                                            ui.add_space(6.0);
                                         }
                                     });
-                                }
-                            });
-                    }
-                }
-            });
-            if let Some((nv, g_moi)) = doi_giong {
-                match crate::viet_hoa::cd_giong::gan_giong_a(&lv_cd, &nv, &g_moi) {
-                    Ok(()) => {
-                        if let Some((_, ds, _)) = self.cd_pb_cache.as_mut() {
-                            if let Some(item) = ds.iter_mut().find(|(k, _)| k == &nv) {
-                                item.1 = g_moi.clone();
                             }
                         }
-                        tt_am.lock().unwrap().thong_bao = format!(
-                            "Đã gán giọng {g_moi} cho {nv}. Bấm 'Lồng nhân vật có tên (A)' để lồng lại riêng nhân vật này."
-                        );
+                    });
+                self.cd_mo_gan_giong = mo;
+                if let Some((nv, g_moi)) = doi_giong {
+                    match crate::viet_hoa::cd_giong::gan_giong_a(&lv_cd, &nv, &g_moi) {
+                        Ok(()) => {
+                            if let Some((_, ds, _)) = self.cd_pb_cache.as_mut() {
+                                if let Some(item) = ds.iter_mut().find(|(k, _)| k == &nv) {
+                                    item.1 = g_moi.clone();
+                                }
+                            }
+                            tt_am.lock().unwrap().thong_bao = format!(
+                                "Đã gán giọng {g_moi} cho {nv}. Bấm 'Lồng nhân vật có tên (A)' để lồng lại riêng nhân vật này."
+                            );
+                        }
+                        Err(e) => {
+                            tt_am.lock().unwrap().thong_bao =
+                                format!("Lỗi lưu giọng cho {nv}: {e}");
+                        }
                     }
-                    Err(e) => {
-                        tt_am.lock().unwrap().thong_bao = format!("Lỗi lưu giọng cho {nv}: {e}");
-                    }
+                } else if tai_lai {
+                    self.cd_pb_cache = None;
                 }
-            } else if tai_lai {
-                self.cd_pb_cache = None;
             }
             self.am_db = am_db;
         }

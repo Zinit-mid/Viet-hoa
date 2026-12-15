@@ -343,6 +343,34 @@ fn biet_danh_nv(ten_ma: &str) -> &'static str {
     }
 }
 
+/// Nhận diện nhân vật là Boss (theo file giọng đang gán hoặc mã nhân vật).
+pub fn la_boss(ten_ma: &str, giong_wav: &str) -> bool {
+    if giong_wav.to_lowercase().contains("boss") {
+        return true;
+    }
+    let s = ten_ma.to_lowercase();
+    [
+        "thefaceless",
+        "goldenmaskman",
+        "acientgod",
+        "ancientgod",
+        "boss",
+        "warlord",
+        "archon",
+        "general",
+        "dragon",
+        "ogre",
+        "queen",
+        "king",
+        "lord",
+        "commander",
+        "chief",
+        "beast",
+    ]
+    .iter()
+    .any(|k| s.contains(k))
+}
+
 fn chuan_hoa_tim(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
