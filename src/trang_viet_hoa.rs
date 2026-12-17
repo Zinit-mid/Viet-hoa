@@ -769,6 +769,24 @@ impl TrangVietHoa {
                         self.cd_mod_ra = None;
                     }
                 });
+                ui.add_space(6.0);
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    "Quét lại dữ liệu game mới",
+                    "Đang quét game",
+                    crate::kieu::XANH_BIEN,
+                    !ban,
+                ) {
+                    lam = Some("quet_game");
+                }
+                ui.label(
+                    RichText::new(
+                        "Bấm nút này sau mỗi lần game cập nhật (nên Unmount mod cũ trong DMM trước) để đọc lại dữ liệu game mới nhất trước khi tạo mod.",
+                    )
+                    .small()
+                    .weak(),
+                );
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);
@@ -1203,6 +1221,9 @@ impl TrangVietHoa {
             Some("zoom_off") => self.chay_cd("Đang gỡ bản thử rương", |cd, _| {
                 vcd::zoom::disable(&cd.thu_muc_game).map_err(|e| format!("{e:#}"))?;
                 Ok("Đã chuyển bản thử ra ngoài mods. Chọn Mount Mods lại trong DMM.".to_string())
+            }),
+            Some("quet_game") => self.chay_cd("Đang quét lại dữ liệu game mới", |cd, _| {
+                vcd::quet_lai_game(&cd.thu_muc_game).map_err(|e| e.to_string())
             }),
             Some("ruong") => {
                 let m = self.cd_ruong_m;

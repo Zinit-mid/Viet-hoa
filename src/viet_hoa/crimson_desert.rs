@@ -334,6 +334,7 @@ Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách
             .iter()
             .find(|f| f.ten == "inventory" && f.duoi == ".staticinfobody")
             .ok_or_else(|| anyhow!("không thấy file inventory.staticinfobody trong nhóm 0008"))?;
+        let game_file = format!("{}/{}{}", f.thu_muc, f.ten, f.duoi);
         let b = cd::doc_tep(&nhom, f)?;
         let dau = ds
             .iter()
@@ -359,7 +360,7 @@ Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách
                 "TẤT CẢ 1440 ô kể cả balo (vượt mức an toàn)",
             ),
         ] {
-            let j = json_mod_tui_do(&kq, tui, mo_ta);
+            let j = json_mod_tui_do(&kq, tui, mo_ta, &game_file);
             duong_dan::ghi_file(
                 &thu_ra.join(ten),
                 serde_json::to_string_pretty(&j)?.as_bytes(),
@@ -367,6 +368,53 @@ Câu mới / đổi đã tính vào số \"còn\" để dịch thêm (danh sách
         }
         Ok(bao_cao)
     }
+}
+
+/// Quét lại dữ liệu game đang cài trong nhóm `0008` trước khi tạo mod (để khớp bản game mới cập nhật).
+pub fn quet_lai_game(thu_muc_game: &Path) -> Result<String> {
+    let nhom = thu_muc_game.join("0008");
+    let ds = cd::doc_pamt(&nhom.join("0.pamt"))?;
+    let mut bao = vec![format!(
+        "Đã quét lại bản game đang cài ({} tệp trong nhóm 0008).",
+        ds.len()
+    )];
+    if let Some(f) = ds
+        .iter()
+        .find(|f| f.ten == "inventory" && f.duoi == ".staticinfobody")
+    {
+        let b = cd::doc_tep(&nhom, f)?;
+        let dau = ds
+            .iter()
+            .find(|f| f.ten == "inventory" && f.duoi == ".staticinfoheader")
+            .and_then(|h| cd::doc_tep(&nhom, h).ok());
+        let (kq, _) = tim_o_chua(&b, dau.as_deref());
+        bao.push(format!(
+            "• Ô chứa đồ: {}/{}{} ({} byte, tìm thấy {}/{} loại kho/túi)",
+            f.thu_muc,
+            f.ten,
+            f.duoi,
+            b.len(),
+            kq.len(),
+            O_CHUA.len()
+        ));
+    } else {
+        bao.push("• Không thấy inventory.staticinfobody trong nhóm 0008.".to_string());
+    }
+    if let Some(f) = ds
+        .iter()
+        .find(|f| f.ten == "levelgimmicksceneobjectinfo" && f.duoi == ".staticinfobody")
+    {
+        let b = cd::doc_tep(&nhom, f)?;
+        bao.push(format!(
+            "• Rương hiếm: {}/{}{} ({} byte)",
+            f.thu_muc,
+            f.ten,
+            f.duoi,
+            b.len()
+        ));
+    }
+    bao.push("Lưu ý: Trước khi tạo mod mới, hãy Unmount/tắt mod cũ trong DMM để tránh đọc nhầm file đã vá.".to_string());
+    Ok(bao.join("\n"))
 }
 
 /// Bảng chỉ mục của file .staticinfoheader: (tên bản ghi, vị trí, cỡ). Thử các độ rộng số đếm / mã khác nhau
@@ -602,7 +650,12 @@ fn hex16(v: u16) -> String {
     v.to_le_bytes().iter().map(|b| format!("{b:02X}")).collect()
 }
 
-pub fn json_mod_tui_do(kq: &[OChua], tui_max: u16, mo_ta: &str) -> serde_json::Value {
+pub fn json_mod_tui_do(
+    kq: &[OChua],
+    tui_max: u16,
+    mo_ta: &str,
+    game_file: &str,
+) -> serde_json::Value {
     let mut doi = Vec::new();
     for o in kq {
         let moi = if o.loai == "tui" { tui_max } else { 1440 };
@@ -614,9 +667,9 @@ pub fn json_mod_tui_do(kq: &[OChua], tui_max: u16, mo_ta: &str) -> serde_json::V
             "original": hex16(o.toi_da), "patched": hex16(moi)}));
     }
     serde_json::json!({
-        "name": format!("Tăng ô chứa đồ – {mo_ta}"), "version": "CD2.06", "author": "Việt Hóa",
+        "name": format!("Tăng ô chứa đồ – {mo_ta}"), "version": "3.0.0", "author": "Việt Hóa",
         "description": mo_ta, "dmm_v3upgrade_disable": "true",
-        "patches": [{"game_file": "gamedata/inventory.staticinfobody", "changes": doi}]
+        "patches": [{"game_file": game_file, "changes": doi}]
     })
 }
 
@@ -657,7 +710,7 @@ mod tests {
         let (kq, bc) = tim_o_chua(&b, None);
         assert_eq!(kq.len(), 1, "{bc:?}");
         assert_eq!((kq[0].mac_dinh, kq[0].toi_da), (240, 732));
-        let j = json_mod_tui_do(&kq, 732, "thử");
+        let j = json_mod_tui_do(&kq, 732, "thử", "gamedata/inventory.staticinfobody");
         let c = &j["patches"][0]["changes"];
         assert_eq!(c[0]["original"], "F000");
         assert_eq!(c[0]["patched"], "DC02");
