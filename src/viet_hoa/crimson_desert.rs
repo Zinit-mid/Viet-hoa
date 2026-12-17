@@ -658,31 +658,39 @@ pub fn json_mod_tui_do(
 ) -> serde_json::Value {
     let mut intents = Vec::new();
     for &(_, ten_ma, loai) in O_CHUA {
-        let moi = if loai == "tui" { tui_max } else { 1440 };
+        let (mac_dinh, toi_da) = if loai == "tui" {
+            (tui_max.min(448), tui_max)
+        } else {
+            (1440, 1440)
+        };
         intents.push(serde_json::json!({
             "entry": ten_ma,
             "field": "default_slot_count",
             "op": "set",
-            "new": moi
+            "new": mac_dinh
         }));
         intents.push(serde_json::json!({
             "entry": ten_ma,
             "field": "max_slot_count",
             "op": "set",
-            "new": moi
+            "new": toi_da
         }));
     }
     serde_json::json!({
         "modinfo": {
             "title": format!("Tăng ô chứa đồ – {mo_ta}"),
-            "version": "3.1.0",
+            "version": "3.2.0",
             "author": "Việt Hóa",
             "description": format!("{mo_ta} (chuẩn DMM V3 theo tên trường, bền qua các bản cập nhật game).")
         },
         "format": 3,
         "format_minor": 1,
-        "target": "inventory.pabgb",
-        "intents": intents
+        "targets": [
+            {
+                "file": "inventory.pabgb",
+                "intents": intents
+            }
+        ]
     })
 }
 
