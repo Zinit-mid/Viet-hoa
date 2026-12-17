@@ -651,25 +651,38 @@ fn hex16(v: u16) -> String {
 }
 
 pub fn json_mod_tui_do(
-    kq: &[OChua],
+    _kq: &[OChua],
     tui_max: u16,
     mo_ta: &str,
-    game_file: &str,
+    _game_file: &str,
 ) -> serde_json::Value {
-    let mut doi = Vec::new();
-    for o in kq {
-        let moi = if o.loai == "tui" { tui_max } else { 1440 };
-        doi.push(serde_json::json!({"offset": o.vt_mac_dinh,
-            "label": format!("{} {}->{moi}", o.ten_viet, o.mac_dinh),
-            "original": hex16(o.mac_dinh), "patched": hex16(moi)}));
-        doi.push(serde_json::json!({"offset": o.vt_toi_da,
-            "label": format!("{} max {}->{moi}", o.ten_viet, o.toi_da),
-            "original": hex16(o.toi_da), "patched": hex16(moi)}));
+    let mut intents = Vec::new();
+    for &(_, ten_ma, loai) in O_CHUA {
+        let moi = if loai == "tui" { tui_max } else { 1440 };
+        intents.push(serde_json::json!({
+            "entry": ten_ma,
+            "field": "default_slot_count",
+            "op": "set",
+            "new": moi
+        }));
+        intents.push(serde_json::json!({
+            "entry": ten_ma,
+            "field": "max_slot_count",
+            "op": "set",
+            "new": moi
+        }));
     }
     serde_json::json!({
-        "name": format!("Tăng ô chứa đồ – {mo_ta}"), "version": "3.0.0", "author": "Việt Hóa",
-        "description": mo_ta, "dmm_v3upgrade_disable": "true",
-        "patches": [{"game_file": game_file, "changes": doi}]
+        "modinfo": {
+            "title": format!("Tăng ô chứa đồ – {mo_ta}"),
+            "version": "3.1.0",
+            "author": "Việt Hóa",
+            "description": format!("{mo_ta} (chuẩn DMM V3 theo tên trường, bền qua các bản cập nhật game).")
+        },
+        "format": 3,
+        "format_minor": 1,
+        "target": "inventory.pabgb",
+        "intents": intents
     })
 }
 
