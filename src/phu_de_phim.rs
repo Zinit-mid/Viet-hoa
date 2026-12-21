@@ -899,6 +899,66 @@ mod ass_tests {
     }
 }
 
+/// Tự căn khớp thời gian phụ đề `.srt` theo âm thanh phim bằng `ffsubsync` (MIT).
+/// Tự cài `ffsubsync` vào Python của app nếu chưa có.
+pub fn can_khop_ffsubsync(
+    video: &Path,
+    srt_vao: &Path,
+    srt_ra: &Path,
+    bao: &dyn Fn(&str),
+) -> Result<PathBuf> {
+    use anyhow::Context;
+    use std::os::windows::process::CommandExt;
+    const NO_WIN: u32 = 0x0800_0000;
+    let py = duong_dan::python()
+        .ok_or_else(|| anyhow!("Chưa có Python trong thư mục cong_cu\\python"))?;
+    let mut path_env = std::env::var_os("PATH").unwrap_or_default();
+    let ff_exe = crate::video_studio::tim_ffmpeg();
+    if let Some(ff) = ff_exe.parent().filter(|_| ff_exe.is_file()) {
+        let mut p = std::ffi::OsString::from(ff.as_os_str());
+        p.push(";");
+        p.push(&path_env);
+        path_env = p;
+    }
+    let co = Command::new(&py)
+        .creation_flags(NO_WIN)
+        .args(["-c", "import ffsubsync"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !co {
+        bao("Đang cài ffsubsync vào Python của app (chỉ cài 1 lần)...");
+        let cai = Command::new(&py)
+            .creation_flags(NO_WIN)
+            .args(["-m", "pip", "install", "--quiet", "ffsubsync"])
+            .output()
+            .context("cài ffsubsync")?;
+        if !cai.status.success() {
+            bail!(
+                "Cài ffsubsync thất bại: {}",
+                String::from_utf8_lossy(&cai.stderr).trim()
+            );
+        }
+    }
+    bao("Đang căn khớp thời gian phụ đề bằng ffsubsync...");
+    let out = Command::new(&py)
+        .creation_flags(NO_WIN)
+        .env("PATH", &path_env)
+        .args(["-m", "ffsubsync"])
+        .arg(video)
+        .arg("-i")
+        .arg(srt_vao)
+        .arg("-o")
+        .arg(srt_ra)
+        .output()
+        .context("chạy ffsubsync")?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        bail!("ffsubsync lỗi: {}", err.trim());
+    }
+    Ok(srt_ra.to_path_buf())
+}
+
 #[cfg(test)]
 mod phu_de_roi_tests {
     use super::*;

@@ -1211,6 +1211,59 @@ pub fn bat_may_chu(tm: PathBuf, bo_nho: Arc<Mutex<BTreeMap<String, String>>>) ->
     })
 }
 
+/// Trích toàn bộ `TextAsset` (chữ UTF-8) từ game Unity bằng `UnityPy` (tự cài nếu chưa có).
+pub fn trich_unitypy(goc: &Path, ra: &Path, bao: &dyn Fn(&str)) -> Result<usize> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const NO_WIN: u32 = 0x0800_0000;
+    let py = duong_dan::python()
+        .ok_or_else(|| anyhow!("Chưa có Python trong thư mục cong_cu\\python"))?;
+    let sc = duong_dan::goc().join("scripts").join("unity_trich.py");
+    if !sc.is_file() {
+        bail!("Thiếu script {}", sc.display());
+    }
+    let co = Command::new(&py)
+        .creation_flags(NO_WIN)
+        .args(["-c", "import UnityPy"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !co {
+        bao("Đang cài UnityPy vào Python của app (chỉ cài 1 lần)...");
+        let cai = Command::new(&py)
+            .creation_flags(NO_WIN)
+            .args(["-m", "pip", "install", "--quiet", "UnityPy"])
+            .output()
+            .context("cài UnityPy")?;
+        if !cai.status.success() {
+            bail!(
+                "Cài UnityPy thất bại: {}",
+                String::from_utf8_lossy(&cai.stderr).trim()
+            );
+        }
+    }
+    bao("Đang trích TextAsset từ tài nguyên Unity bằng UnityPy...");
+    let out = Command::new(&py)
+        .creation_flags(NO_WIN)
+        .arg(&sc)
+        .arg(goc)
+        .arg(ra)
+        .output()
+        .context("chạy unity_trich.py")?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let dong = stdout.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        bail!("UnityPy lỗi: {} {}", dong, err.trim());
+    }
+    let v: serde_json::Value = serde_json::from_str(dong)
+        .with_context(|| format!("đọc kết quả UnityPy: {dong}"))?;
+    if let Some(e) = v["err"].as_str() {
+        bail!("{e}");
+    }
+    Ok(v["so"].as_u64().unwrap_or(0) as usize)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

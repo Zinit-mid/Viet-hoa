@@ -650,6 +650,40 @@ impl TrangPhuDePhim {
         });
     }
 
+    fn can_khop_srt(&mut self, video: std::path::PathBuf, srt_vao: std::path::PathBuf) {
+        {
+            let mut t = self.tt.lock().unwrap();
+            if t.dang_ban {
+                return;
+            }
+            bat_viec_giu_phim(&mut t, "Đang căn khớp thời gian phụ đề (ffsubsync)...");
+        }
+        let tt = self.tt.clone();
+        std::thread::spawn(move || {
+            let ten = srt_vao
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let srt_ra = srt_vao.with_file_name(format!("{ten}_sync.srt"));
+            let kq = crate::phu_de_phim::can_khop_ffsubsync(&video, &srt_vao, &srt_ra, &|s| {
+                if let Ok(mut t) = tt.lock() {
+                    t.thong_bao = s.to_string();
+                }
+            });
+            let mut t = tt.lock().unwrap();
+            t.dang_ban = false;
+            match kq {
+                Ok(ra) => {
+                    t.xong = true;
+                    t.thong_bao = format!("Đã căn khớp phụ đề (ffsubsync): {}", ra.display());
+                    t.srt = Some(ra);
+                }
+                Err(e) => (t.thong_bao, t.loi) = (format!("Căn khớp thất bại: {e}"), true),
+            }
+        });
+    }
+
     fn bat_dau(&mut self) {
         let nguon = self.nguon.trim().trim_matches('"').to_string();
         {
@@ -969,6 +1003,39 @@ impl TrangPhuDePhim {
                                     }
                                     None => self.xuat_chep(p.clone(), d),
                                 }
+                            }
+                        }
+                    }
+                    if ui
+                        .add_enabled(!ban, egui::Button::new("Căn khớp phụ đề .srt (ffsubsync)..."))
+                        .on_hover_text("Tự chỉnh lệch thời gian file phụ đề .srt theo âm thanh của phim")
+                        .clicked()
+                    {
+                        let video_opt = phim_tm
+                            .clone()
+                            .or_else(|| {
+                                let p = std::path::PathBuf::from(self.nguon.trim().trim_matches('"'));
+                                p.is_file().then_some(p)
+                            });
+                        if let Some(vid) = video_opt {
+                            let srt_opt = srt.clone().or_else(|| {
+                                rfd::FileDialog::new()
+                                    .add_filter("Phụ đề SRT", &["srt"])
+                                    .pick_file()
+                            });
+                            if let Some(s) = srt_opt {
+                                self.can_khop_srt(vid, s);
+                            }
+                        } else if let Some(vid) = rfd::FileDialog::new()
+                            .set_title("Chọn file phim gốc để căn khớp")
+                            .pick_file()
+                        {
+                            if let Some(s) = rfd::FileDialog::new()
+                                .set_title("Chọn file phụ đề .srt cần căn khớp")
+                                .add_filter("Phụ đề SRT", &["srt"])
+                                .pick_file()
+                            {
+                                self.can_khop_srt(vid, s);
                             }
                         }
                     }

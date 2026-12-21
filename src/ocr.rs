@@ -1,7 +1,13 @@
 //! OCR của Windows (Windows.Media.Ocr, gói en-US) – xử lý giống app cũ:
 //! phóng to mịn tới 2 lần (cạnh dài ≤ 2500), lọc chữ trắng, gom dòng, chia ô chồng mép.
 
-use anyhow::{anyhow, Result};
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::process::CommandExt;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use anyhow::{anyhow, bail, Result};
 use windows::core::HSTRING;
 use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
@@ -11,6 +17,114 @@ use windows::Storage::Streams::DataWriter;
 use crate::chup::Anh;
 
 const CANH_TOI_DA: f32 = 2500.0;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const FILE_BAT_RAPID: &str = "ocr_rapid.txt";
+
+static DUNG_RAPID: AtomicBool = AtomicBool::new(false);
+static DA_NAP_RAPID: AtomicBool = AtomicBool::new(false);
+
+struct TienTrinhRapid {
+    _con: Child,
+    vao: ChildStdin,
+    ra: BufReader<ChildStdout>,
+}
+
+static RAPID: Mutex<Option<TienTrinhRapid>> = Mutex::new(None);
+
+pub fn rapid_dang_bat() -> bool {
+    if !DA_NAP_RAPID.swap(true, Ordering::Relaxed) {
+        let bat = crate::cau_hinh::doc_khoa(FILE_BAT_RAPID)
+            .is_some_and(|s| s.trim() == "1");
+        DUNG_RAPID.store(bat, Ordering::Relaxed);
+    }
+    DUNG_RAPID.load(Ordering::Relaxed)
+}
+
+pub fn dat_rapid(bat: bool) {
+    DA_NAP_RAPID.store(true, Ordering::Relaxed);
+    DUNG_RAPID.store(bat, Ordering::Relaxed);
+    let _ = crate::cau_hinh::luu_khoa(FILE_BAT_RAPID, if bat { "1" } else { "0" });
+}
+
+/// Cài `rapidocr-onnxruntime` vào Python đi kèm của app.
+pub fn cai_rapid() -> Result<String> {
+    let py = crate::duong_dan::python()
+        .ok_or_else(|| anyhow!("Chưa có Python trong thư mục cong_cu\\python"))?;
+    let out = Command::new(&py)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-m", "pip", "install", "--quiet", "rapidocr-onnxruntime", "numpy"])
+        .output()?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        bail!("Cài RapidOCR thất bại: {}", err.trim());
+    }
+    Ok("Đã cài xong RapidOCR (ONNX). Bật công tắc RapidOCR để dùng cho Dịch màn hình.".into())
+}
+
+fn doc_rapid(anh: &Anh) -> Result<Vec<Dong>> {
+    let mut g = RAPID.lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_none() {
+        let py = crate::duong_dan::python().ok_or_else(|| anyhow!("thiếu Python"))?;
+        let sc = crate::duong_dan::goc().join("scripts").join("ocr_rapid.py");
+        if !sc.is_file() {
+            bail!("thiếu scripts/ocr_rapid.py");
+        }
+        let mut con = Command::new(&py)
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg(&sc)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let vao = con.stdin.take().ok_or_else(|| anyhow!("stdin"))?;
+        let mut ra = BufReader::new(con.stdout.take().ok_or_else(|| anyhow!("stdout"))?);
+        let mut chao = String::new();
+        ra.read_line(&mut chao)?;
+        let v: serde_json::Value = serde_json::from_str(chao.trim())?;
+        if v["ok"].as_bool() != Some(true) {
+            bail!(
+                "{}",
+                v["err"].as_str().unwrap_or("RapidOCR khởi động thất bại")
+            );
+        }
+        *g = Some(TienTrinhRapid { _con: con, vao, ra });
+    }
+    let tam = std::env::temp_dir().join("viethoa_rapid_ocr.bgra");
+    std::fs::write(&tam, &anh.bgra)?;
+    let req = serde_json::json!({
+        "w": anh.w,
+        "h": anh.h,
+        "path": tam.to_string_lossy(),
+    });
+    let worker = g.as_mut().unwrap();
+    if writeln!(worker.vao, "{req}").is_err() || worker.vao.flush().is_err() {
+        *g = None;
+        bail!("mất kết nối RapidOCR");
+    }
+    let mut dong = String::new();
+    if worker.ra.read_line(&mut dong).unwrap_or(0) == 0 {
+        *g = None;
+        bail!("RapidOCR đã thoát");
+    }
+    let arr: Vec<serde_json::Value> = serde_json::from_str(dong.trim())?;
+    let mut kq = Vec::new();
+    for it in arr {
+        let chu = it["chu"].as_str().unwrap_or("").to_string();
+        if chu.trim().is_empty() {
+            continue;
+        }
+        let h = &it["hop"];
+        let hop = [
+            h[0].as_i64().unwrap_or(0) as i32,
+            h[1].as_i64().unwrap_or(0) as i32,
+            h[2].as_i64().unwrap_or(1) as i32,
+            h[3].as_i64().unwrap_or(1) as i32,
+        ];
+        let cao_dong = it["cao_dong"].as_i64().unwrap_or(hop[3] as i64) as i32;
+        kq.push(Dong { chu, hop, cao_dong });
+    }
+    Ok(kq)
+}
 
 #[derive(Clone, Debug)]
 pub struct Dong {
@@ -39,8 +153,13 @@ impl Ocr {
         Ok(Self { may })
     }
 
-    /// Đọc từng dòng (giống ocr_tho của app cũ).
+    /// Đọc từng dòng (dùng RapidOCR nếu bật và sẵn sàng; tự lùi về Windows.Media.Ocr khi cần).
     pub fn doc(&self, anh: &Anh) -> Result<Vec<Dong>> {
+        if rapid_dang_bat() {
+            if let Ok(ds) = doc_rapid(anh) {
+                return Ok(ds);
+            }
+        }
         let he_so = (CANH_TOI_DA / anh.w.max(anh.h) as f32).min(2.0);
         let (anh_doc, he_so) = if (he_so - 1.0).abs() > 0.05 {
             (

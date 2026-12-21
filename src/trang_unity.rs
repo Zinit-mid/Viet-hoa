@@ -434,6 +434,15 @@ impl TrangUnity {
                     lam = Some("nap");
                 }
                 if ui
+                    .add_enabled(!ban, egui::Button::new("Trích TextAsset (UnityPy)..."))
+                    .on_hover_text(
+                        "Trích trực tiếp các file chữ (JSON/TXT/CSV) từ tài nguyên Unity khi XUnity không hook được",
+                    )
+                    .clicked()
+                {
+                    lam = Some("unitypy");
+                }
+                if ui
                     .button("Mở thư mục dữ liệu")
                     .on_hover_text("Bộ nhớ dịch, chữ đã thu, bản sao lưu của game này")
                     .clicked()
@@ -517,6 +526,17 @@ impl TrangUnity {
                     self.nen(&ctx, "Đang nạp...", move |v, _| {
                         let n = v.nap_file(&p)?;
                         Ok(format!("Đã nạp {n} câu vào bộ nhớ dịch."))
+                    });
+                }
+            }
+            Some("unitypy") => {
+                if let Some(ra) = rfd::FileDialog::new()
+                    .set_title("Chọn thư mục chứa TextAsset trích từ UnityPy")
+                    .pick_folder()
+                {
+                    self.nen(&ctx, "Đang trích TextAsset (UnityPy)...", move |v, bc| {
+                        let n = u::trich_unitypy(&v.game.thu_muc, &ra, &|s| bc.bao(s))?;
+                        Ok(format!("Đã trích {n} file TextAsset vào {}.", ra.display()))
                     });
                 }
             }

@@ -1,4 +1,4 @@
-//! Thẻ Việt hóa cho game theo engine phổ biến: RPG Maker MV / MZ, Ren'Py và Unreal Engine (.pak).
+//! Thẻ Việt hóa cho game theo engine phổ biến: RPG Maker MV / MZ, Ren'Py, Unreal Engine (.pak) và Godot (.pck).
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, RichText};
 use super::{chay_nen, the, TienTrinh, TrangVietHoa};
 use crate::dich;
 use crate::duong_dan;
+use crate::viet_hoa::godot::{self, GodotPck};
 use crate::viet_hoa::renpy::{self, RenPy};
 use crate::viet_hoa::rpg_maker::{self, RpgMaker};
 use crate::viet_hoa::unreal::{self, UnrealPak};
@@ -18,6 +19,7 @@ pub(super) enum GameEngine {
     Rm(RpgMaker),
     Rp(RenPy),
     Ue(UnrealPak),
+    Gd(GodotPck),
 }
 
 /// (số câu bộ nhớ, (tổng, đã, còn, ký tự còn), USD ước tính, đang cài)
@@ -31,7 +33,10 @@ pub(super) fn loai_engine(thu_muc: &Path) -> Option<&'static str> {
     if renpy::nhan_dang(thu_muc) {
         return Some("Ren'Py");
     }
-    unreal::nhan_dang(thu_muc).map(|_| "Unreal Engine")
+    if unreal::nhan_dang(thu_muc).is_some() {
+        return Some("Unreal Engine");
+    }
+    godot::nhan_dang(thu_muc).map(|_| "Godot")
 }
 
 impl GameEngine {
@@ -40,6 +45,7 @@ impl GameEngine {
             GameEngine::Rm(x) => x.ban.ten(),
             GameEngine::Rp(_) => "Ren'Py",
             GameEngine::Ue(_) => "Unreal Engine",
+            GameEngine::Gd(_) => "Godot",
         }
     }
     fn viec(&self) -> &ViecDich {
@@ -47,6 +53,7 @@ impl GameEngine {
             GameEngine::Rm(x) => &x.viec,
             GameEngine::Rp(x) => &x.viec,
             GameEngine::Ue(x) => &x.viec,
+            GameEngine::Gd(x) => &x.viec,
         }
     }
     fn viec_mut(&mut self) -> &mut ViecDich {
@@ -54,6 +61,7 @@ impl GameEngine {
             GameEngine::Rm(x) => &mut x.viec,
             GameEngine::Rp(x) => &mut x.viec,
             GameEngine::Ue(x) => &mut x.viec,
+            GameEngine::Gd(x) => &mut x.viec,
         }
     }
     fn cau_can_dich(&self) -> Vec<String> {
@@ -61,6 +69,7 @@ impl GameEngine {
             GameEngine::Rm(x) => x.cau_can_dich(),
             GameEngine::Rp(x) => x.cau_can_dich(),
             GameEngine::Ue(x) => x.cau_can_dich(),
+            GameEngine::Gd(x) => x.cau_can_dich(),
         }
     }
     fn thong_ke(&self) -> (usize, usize, usize, usize) {
@@ -68,6 +77,7 @@ impl GameEngine {
             GameEngine::Rm(x) => x.thong_ke(),
             GameEngine::Rp(x) => x.thong_ke(),
             GameEngine::Ue(x) => x.thong_ke(),
+            GameEngine::Gd(x) => x.thong_ke(),
         }
     }
     fn da_cai(&self) -> bool {
@@ -75,6 +85,7 @@ impl GameEngine {
             GameEngine::Rm(x) => x.da_cai(),
             GameEngine::Rp(x) => x.da_cai(),
             GameEngine::Ue(x) => x.da_cai(),
+            GameEngine::Gd(x) => x.da_cai(),
         }
     }
     fn cai(&mut self, font: bool, bao: &dyn Fn(&str)) -> anyhow::Result<String> {
@@ -91,6 +102,10 @@ impl GameEngine {
                 x.cai(font, bao)?;
                 Ok(x.ket_qua_cai.clone())
             }
+            GameEngine::Gd(x) => {
+                x.cai(bao)?;
+                Ok(x.ket_qua_cai.clone())
+            }
         }
     }
     fn go(&self) -> anyhow::Result<usize> {
@@ -98,6 +113,7 @@ impl GameEngine {
             GameEngine::Rm(x) => x.go(),
             GameEngine::Rp(x) => x.go(),
             GameEngine::Ue(x) => x.go(),
+            GameEngine::Gd(x) => x.go(),
         }
     }
 }
@@ -139,14 +155,19 @@ impl TrangVietHoa {
             move |x, bc| {
                 let v = if rpg_maker::nhan_dang(&thu_muc).is_some() {
                     GameEngine::Rm(RpgMaker::nap(&thu_muc, &ten).map_err(|e| e.to_string())?)
-                } else if !renpy::nhan_dang(&thu_muc) {
+                } else if renpy::nhan_dang(&thu_muc) {
+                    GameEngine::Rp(
+                        RenPy::nap(&thu_muc, &ten, doc_lai, &dung, &|s| bc.bao(s))
+                            .map_err(|e| format!("{e:#}"))?,
+                    )
+                } else if unreal::nhan_dang(&thu_muc).is_some() {
                     GameEngine::Ue(
                         UnrealPak::nap(&thu_muc, &ten, &|s| bc.bao(s))
                             .map_err(|e| format!("{e:#}"))?,
                     )
                 } else {
-                    GameEngine::Rp(
-                        RenPy::nap(&thu_muc, &ten, doc_lai, &dung, &|s| bc.bao(s))
+                    GameEngine::Gd(
+                        GodotPck::nap(&thu_muc, &ten, &|s| bc.bao(s))
                             .map_err(|e| format!("{e:#}"))?,
                     )
                 };
@@ -183,10 +204,42 @@ impl TrangVietHoa {
                                 .desired_width(340.0),
                         );
                     });
-                    if ui.button("Lưu khóa & thử đọc lại").clicked() {
-                        unreal::luu_khoa_aes(&goc, &self.eng_aes);
-                        self.eng_mo_lai = true;
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Lưu khóa & thử đọc lại").clicked() {
+                            unreal::luu_khoa_aes(&goc, &self.eng_aes);
+                            self.eng_mo_lai = true;
+                        }
+                        if let Some(paks_dir) = crate::viet_hoa::retoc::tim_iostore(&goc) {
+                            let nhan = if crate::viet_hoa::retoc::co_san() {
+                                "Giải nén UE5 IoStore (.utoc/.ucas) bằng retoc..."
+                            } else {
+                                "Tải retoc & giải nén UE5 IoStore (.utoc/.ucas)..."
+                            };
+                            if ui.button(nhan).clicked() {
+                                if let Some(ra) = rfd::FileDialog::new()
+                                    .set_title("Chọn thư mục chứa file giải nén từ IoStore")
+                                    .pick_folder()
+                                {
+                                    let khoa = self.eng_aes.clone();
+                                    let tt = self.tt.clone();
+                                    let o_tam = Arc::new(Mutex::new(()));
+                                    chay_nen(&tt, o_tam, "Đang chạy retoc (UE5 IoStore)", move |_, bc| {
+                                        crate::viet_hoa::retoc::giai_nen_iostore(
+                                            &paks_dir,
+                                            &ra,
+                                            Some(&khoa),
+                                            &|s| bc.bao(s),
+                                        )
+                                        .map_err(|e| format!("{e:#}"))?;
+                                        Ok(format!(
+                                            "Đã giải nén IoStore vào {}. Bạn có thể mở thư mục đó để xem/dịch tài nguyên.",
+                                            ra.display()
+                                        ))
+                                    });
+                                }
+                            }
+                        }
+                    });
                 } else if ui.button("Thử đọc lại").clicked() {
                     self.eng_mo_lai = true;
                 }
@@ -206,11 +259,27 @@ impl TrangVietHoa {
         let ten = x.ten();
         let la_renpy = matches!(x, GameEngine::Rp(_));
         let la_unreal = matches!(x, GameEngine::Ue(_));
+        let la_godot = matches!(x, GameEngine::Gd(_));
         let mut lam: Option<&str> = None;
         the(ui, &format!("VIỆT HÓA {}", ten.to_uppercase()), |ui| {
             ui.label(format!(
                 "{tong} câu cần dịch • đã dịch {da} • còn {con} câu ({ky} ký tự)"
             ));
+            if let GameEngine::Gd(gd) = x {
+                ui.label(
+                    RichText::new(format!(
+                        "Godot {}.{}.{} • {} (PCK v{}) • {} file chữ đọc được",
+                        gd.godot[0],
+                        gd.godot[1],
+                        gd.godot[2],
+                        gd.ten_pck,
+                        gd.phien_ban_pck,
+                        gd.so_tep()
+                    ))
+                    .small()
+                    .weak(),
+                );
+            }
             if let GameEngine::Ue(u) = x {
                 ui.label(
                     RichText::new(format!(
@@ -305,7 +374,9 @@ impl TrangVietHoa {
             } else {
                 RichText::new("Đang cài trong game: chưa")
             });
-            ui.checkbox(&mut self.eng_font, if la_unreal { "Thay font .ufont bằng Be Vietnam Pro (bật nếu game lỗi dấu tiếng Việt)" } else { "Kèm font tiếng Việt (Be Vietnam Pro)" });
+            if !la_godot {
+                ui.checkbox(&mut self.eng_font, if la_unreal { "Thay font .ufont bằng Be Vietnam Pro (bật nếu game lỗi dấu tiếng Việt)" } else { "Kèm font tiếng Việt (Be Vietnam Pro)" });
+            }
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(
                     ui,
@@ -344,6 +415,8 @@ impl TrangVietHoa {
             });
             let cach = if la_unreal {
                 "Đóng gói mod pakchunk99-viethoa_P.pak vào thư mục Paks của game (chứa Game.locres đã dịch, ghi đè đúng đường dẫn gốc; kèm font Be Vietnam Pro cho .ufont nếu tick). Không sửa file gốc. Gỡ = xóa file mod đó. Game phải đang để ngôn ngữ tiếng Anh."
+            } else if la_godot {
+                "Vá chữ đã dịch trực tiếp vào file .pck; bản gốc được sao lưu ở thư mục _viet_hoa_goc trong game. Gỡ = trả lại file .pck gốc."
             } else if la_renpy {
                 "Ghi bản dịch vào game\\tl\\viethoa (cách dịch chuẩn của Ren'Py) + file bật tiếng Việt game\\zz_viet_hoa.rpy. Không sửa file gốc. Gỡ = xóa các file đó."
             } else {

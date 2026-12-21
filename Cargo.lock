@@ -3525,6 +3525,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "lz4_flex",
+ "md5",
  "oozextract",
  "ruzstd",
  "sha1",
@@ -3533,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "viet_hoa"
-version = "0.6.51"
+version = "0.6.52"
 dependencies = [
  "anyhow",
  "csv",

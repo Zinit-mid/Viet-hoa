@@ -1185,6 +1185,37 @@ impl App {
             );
         });
 
+        the(ui, "OCR DỊCH MÀN HÌNH", |ui| {
+            let mut r = crate::ocr::rapid_dang_bat();
+            if crate::kieu::cong_tac(
+                ui,
+                &mut r,
+                "Dùng RapidOCR (ONNX) thay Windows OCR khi nhận diện chữ khó",
+            )
+            .changed()
+            {
+                crate::ocr::dat_rapid(r);
+                self.thong_bao = if r {
+                    "Đã bật RapidOCR (tự lùi về Windows OCR nếu chưa cài gói Python).".into()
+                } else {
+                    "Đã chuyển về Windows OCR mặc định.".into()
+                };
+            }
+            if ui.button("Cài RapidOCR (pip install rapidocr-onnxruntime)").clicked() {
+                self.thong_bao = "Đang cài RapidOCR ở nền (vài chục giây)...".into();
+                std::thread::spawn(|| {
+                    let _ = crate::ocr::cai_rapid();
+                });
+            }
+            ui.label(
+                RichText::new(
+                    "Tốt hơn với font game cách điệu hoặc chữ Nhật/Trung. Nếu chưa cài, app tự dùng Windows OCR.",
+                )
+                .small()
+                .weak(),
+            );
+        });
+
         the(ui, "GIAO DIỆN", |ui| {
             let mut b = crate::kieu::anh_sang_bat();
             if crate::kieu::cong_tac(ui, &mut b, "Hiệu ứng ánh sáng nền").changed() {
