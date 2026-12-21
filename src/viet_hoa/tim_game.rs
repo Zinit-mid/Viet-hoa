@@ -201,7 +201,7 @@ fn tim_wwm(games: &mut Vec<Game>, drives: &[PathBuf]) {
         }
     }
     for drive in drives {
-        for base in ["", "Games", "Game", "NetEase", "NetEase Games", "Program Files", "Program Files (x86)", "Program Files/NetEase", "Program Files/NetEase Games", "Epic Games", "SteamLibrary/steamapps/common", "Steam/steamapps/common"] {
+        for base in ["", "Games", "Game", "NetEase", "NetEase Games", "Program Files", "Program Files (x86)", "Program Files/NetEase", "Program Files/NetEase Games", "Epic Games", "EpicGames", "Program Files/Epic Games", "SteamLibrary/steamapps/common", "Steam/steamapps/common"] {
             let dir = drive.join(base);
             if dir.is_dir() { candidates.push(dir); }
         }
@@ -304,39 +304,77 @@ pub fn tim_steam() -> Vec<Game> {
 }
 
 pub fn tim_epic() -> Vec<Game> {
-    let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
-    let thu = Path::new(&pd).join(r"Epic\EpicGamesLauncher\Data\Manifests");
-    let mut kq = Vec::new();
-    for f in std::fs::read_dir(thu).into_iter().flatten().flatten() {
-        if f.path().extension().is_none_or(|e| e != "item") {
-            continue;
-        }
-        let Ok(b) = std::fs::read(f.path()) else {
-            continue;
-        };
-        let Ok(d) = serde_json::from_slice::<serde_json::Value>(&b) else {
-            continue;
-        };
-        let thu_muc = PathBuf::from(d["InstallLocation"].as_str().unwrap_or(""));
-        if !thu_muc.is_dir() || d["bIsApplication"] == serde_json::Value::Bool(false) {
-            continue;
-        }
-        let s = |k: &str| d[k].as_str().unwrap_or("").to_string();
-        let ma = Some(s("AppName"))
-            .filter(|x| !x.is_empty())
-            .unwrap_or_else(|| thu_muc.display().to_string());
-        let ten = Some(s("DisplayName"))
-            .filter(|x| !x.is_empty())
-            .unwrap_or_else(|| ten_thu_muc(&thu_muc));
-        kq.push(Game {
-            nguon: "epic".into(),
-            ma,
-            ten,
-            thu_muc,
-            phien_ban: s("AppVersionString"),
-        });
+    let pd = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
+    epic_from(Path::new(&pd))
+}
+
+fn epic_json(path: &Path) -> Option<serde_json::Value> {
+    let bytes = std::fs::read(path).ok()?;
+    let data = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    if let Some(raw) = data.strip_prefix(b"\xff\xfe") {
+        if raw.len() % 2 != 0 { return None; }
+        let units: Vec<u16> = raw.chunks_exact(2)
+            .map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
+        return serde_json::from_str(&String::from_utf16(&units).ok()?).ok();
     }
-    kq
+    serde_json::from_slice(data).ok()
+}
+
+fn epic_game(d: &serde_json::Value, fallback: bool) -> Option<Game> {
+    let s = |key: &str| d[key].as_str().unwrap_or("").trim().to_owned();
+    let dir = PathBuf::from(s("InstallLocation").trim_matches('"'));
+    if !dir.is_absolute() || !dir.is_dir() { return None; }
+    let mut ten = s("DisplayName");
+    if ten.is_empty() { ten = ten_thu_muc(&dir); }
+    let norm = |name: &str| name.chars().filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>().to_ascii_lowercase();
+    let named = norm(&ten).contains("wherewindsmeet") || norm(&ten) == "wwmstandard";
+    let mut root = None;
+    for child in ["", "wwm_standard", "Where Winds Meet/wwm_standard",
+                  "WhereWindsMeet/wwm_standard", "game/wwm_standard",
+                  "Games/wwm_standard", "Where Winds Meet", "WhereWindsMeet"] {
+        let candidate = dir.join(child);
+        if WWM_EXES.iter().any(|rel| candidate.join(rel).is_file()) {
+            root = Some(candidate);
+            break;
+        }
+    }
+    if root.is_none() {
+        let exe = dir.join(s("LaunchExecutable"));
+        if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("wwm.exe")) && exe.is_file() {
+            root = wwm_root(&exe);
+        }
+    }
+    // The secondary list also contains tools and DLC. Limit fallback to WWM.
+    if root.is_none() && ((fallback && !named) || d["bIsApplication"].as_bool() == Some(false)) {
+        return None;
+    }
+    if root.is_some() || named { ten = WWM_NAME.into(); }
+    let mut ma = s("AppName");
+    if ma.is_empty() { ma = chuan(&dir); }
+    let mut version = s("AppVersionString");
+    if version.is_empty() { version = s("AppVersion"); }
+    Some(Game { nguon: "epic".into(), ma, ten, thu_muc: root.unwrap_or(dir), phien_ban: version })
+}
+
+fn epic_from(pd: &Path) -> Vec<Game> {
+    let mut games = Vec::new();
+    let folder = pd.join("Epic/EpicGamesLauncher/Data/Manifests");
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("item")) { continue; }
+        if let Some(g) = epic_json(&p).and_then(|d| epic_game(&d, false)) {
+            games.push(g);
+        }
+    }
+    if let Some(data) = epic_json(&pd.join("Epic/UnrealEngineLauncher/LauncherInstalled.dat")) {
+        if let Some(list) = data["InstallationList"].as_array() {
+            games.extend(list.iter().filter_map(|d| epic_game(d, true)));
+        }
+    }
+    let mut seen = HashSet::new();
+    games.retain(|g| seen.insert(chuan(&g.thu_muc)));
+    games
 }
 
 pub fn tim_gog() -> Vec<Game> {
@@ -475,6 +513,40 @@ pub fn tim_tat_ca() -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wwm_layouts_epic() {
+        let base = std::env::temp_dir().join(format!("vh-epic-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let manifests = base.join("Epic/EpicGamesLauncher/Data/Manifests");
+        let dat = base.join("Epic/UnrealEngineLauncher/LauncherInstalled.dat");
+        let install = base.join("Ổ game/NetEase-123");
+        let root = install.join("wwm_standard");
+        let exe = root.join(WWM_EXES[0]);
+        for dir in [manifests.as_path(), dat.parent().unwrap(), exe.parent().unwrap()] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(exe, b"").unwrap();
+        let row = serde_json::json!({"AppName":"opaque","InstallLocation":install,"AppVersion":"1"});
+        let list = serde_json::json!({"InstallationList":[row,{"InstallLocation":base.join("Epic")}]});
+        std::fs::write(&dat, list.to_string()).unwrap();
+        std::fs::write(manifests.join("bad.item"), b"{").unwrap();
+        let found = epic_from(&base);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].thu_muc, root);
+        assert_eq!(found[0].nguon, "epic");
+        assert_eq!(found[0].ten, WWM_NAME);
+        let item = serde_json::json!({"InstallLocation":install,"AppName":"primary","bIsApplication":false});
+        let file = manifests.join("wwm.ITEM");
+        std::fs::write(&file, format!("\u{feff}{item}")).unwrap();
+        let found = epic_from(&base);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].ma, "primary");
+        let utf16: Vec<u8> = format!("\u{feff}{item}").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        std::fs::write(&file, utf16).unwrap();
+        assert_eq!(epic_from(&base)[0].ma, "primary");
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn wwm_layouts() {
