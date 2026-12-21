@@ -69,7 +69,7 @@ pub struct TrangVietHoa {
     xuat_long: bool,
     /// cờ dừng hiện tại (cho thanh tiến trình toàn cục)
     dung_g: Arc<Mutex<Arc<AtomicBool>>>,
-    /// RPG Maker MV/MZ, Ren'Py
+    /// RPG Maker MV/MZ, Ren'Py, Unreal (.pak)
     eng: Option<Arc<Mutex<Option<engine::GameEngine>>>>,
     eng_tk: Option<engine::TkEng>,
     eng_font: bool,

@@ -1,4 +1,4 @@
-//! Thẻ Việt hóa cho game theo engine phổ biến: RPG Maker MV / MZ và Ren'Py.
+//! Thẻ Việt hóa cho game theo engine phổ biến: RPG Maker MV / MZ, Ren'Py và Unreal Engine (.pak).
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -11,11 +11,13 @@ use crate::dich;
 use crate::duong_dan;
 use crate::viet_hoa::renpy::{self, RenPy};
 use crate::viet_hoa::rpg_maker::{self, RpgMaker};
+use crate::viet_hoa::unreal::{self, UnrealPak};
 use crate::viet_hoa::viec_dich::{BaoCao, ViecDich};
 
 pub(super) enum GameEngine {
     Rm(RpgMaker),
     Rp(RenPy),
+    Ue(UnrealPak),
 }
 
 /// (số câu bộ nhớ, (tổng, đã, còn, ký tự còn), USD ước tính, đang cài)
@@ -26,7 +28,10 @@ pub(super) fn loai_engine(thu_muc: &Path) -> Option<&'static str> {
     if let Some((b, _)) = rpg_maker::nhan_dang(thu_muc) {
         return Some(b.ten());
     }
-    renpy::nhan_dang(thu_muc).then_some("Ren'Py")
+    if renpy::nhan_dang(thu_muc) {
+        return Some("Ren'Py");
+    }
+    unreal::nhan_dang(thu_muc).map(|_| "Unreal Engine")
 }
 
 impl GameEngine {
@@ -34,36 +39,42 @@ impl GameEngine {
         match self {
             GameEngine::Rm(x) => x.ban.ten(),
             GameEngine::Rp(_) => "Ren'Py",
+            GameEngine::Ue(_) => "Unreal Engine",
         }
     }
     fn viec(&self) -> &ViecDich {
         match self {
             GameEngine::Rm(x) => &x.viec,
             GameEngine::Rp(x) => &x.viec,
+            GameEngine::Ue(x) => &x.viec,
         }
     }
     fn viec_mut(&mut self) -> &mut ViecDich {
         match self {
             GameEngine::Rm(x) => &mut x.viec,
             GameEngine::Rp(x) => &mut x.viec,
+            GameEngine::Ue(x) => &mut x.viec,
         }
     }
     fn cau_can_dich(&self) -> Vec<String> {
         match self {
             GameEngine::Rm(x) => x.cau_can_dich(),
             GameEngine::Rp(x) => x.cau_can_dich(),
+            GameEngine::Ue(x) => x.cau_can_dich(),
         }
     }
     fn thong_ke(&self) -> (usize, usize, usize, usize) {
         match self {
             GameEngine::Rm(x) => x.thong_ke(),
             GameEngine::Rp(x) => x.thong_ke(),
+            GameEngine::Ue(x) => x.thong_ke(),
         }
     }
     fn da_cai(&self) -> bool {
         match self {
             GameEngine::Rm(x) => x.da_cai(),
             GameEngine::Rp(x) => x.da_cai(),
+            GameEngine::Ue(x) => x.da_cai(),
         }
     }
     fn cai(&mut self, font: bool, bao: &dyn Fn(&str)) -> anyhow::Result<String> {
@@ -76,12 +87,17 @@ impl GameEngine {
                 x.cai(font)?;
                 Ok(x.ket_qua_cai.clone())
             }
+            GameEngine::Ue(x) => {
+                x.cai(font, bao)?;
+                Ok(x.ket_qua_cai.clone())
+            }
         }
     }
     fn go(&self) -> anyhow::Result<usize> {
         match self {
             GameEngine::Rm(x) => x.go(),
             GameEngine::Rp(x) => x.go(),
+            GameEngine::Ue(x) => x.go(),
         }
     }
 }
@@ -122,6 +138,11 @@ impl TrangVietHoa {
             move |x, bc| {
                 let v = if rpg_maker::nhan_dang(&thu_muc).is_some() {
                     GameEngine::Rm(RpgMaker::nap(&thu_muc, &ten).map_err(|e| e.to_string())?)
+                } else if !renpy::nhan_dang(&thu_muc) {
+                    GameEngine::Ue(
+                        UnrealPak::nap(&thu_muc, &ten, &|s| bc.bao(s))
+                            .map_err(|e| format!("{e:#}"))?,
+                    )
                 } else {
                     GameEngine::Rp(
                         RenPy::nap(&thu_muc, &ten, doc_lai, &dung, &|s| bc.bao(s))
@@ -165,11 +186,30 @@ impl TrangVietHoa {
         };
         let ten = x.ten();
         let la_renpy = matches!(x, GameEngine::Rp(_));
+        let la_unreal = matches!(x, GameEngine::Ue(_));
         let mut lam: Option<&str> = None;
         the(ui, &format!("VIỆT HÓA {}", ten.to_uppercase()), |ui| {
             ui.label(format!(
                 "{tong} câu cần dịch • đã dịch {da} • còn {con} câu ({ky} ký tự)"
             ));
+            if let GameEngine::Ue(u) = x {
+                ui.label(
+                    RichText::new(format!(
+                        "Unreal Engine • pak bản {} • {} file pak • {} file .locres tiếng Anh • {} font .ufont{}",
+                        u.phien_ban_pak,
+                        u.so_pak,
+                        u.so_locres(),
+                        u.so_ufont(),
+                        if u.pak_loi.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" • {} pak không đọc được (mã hóa/Oodle...)", u.pak_loi.len())
+                        }
+                    ))
+                    .small()
+                    .weak(),
+                );
+            }
             if let GameEngine::Rp(r) = x {
                 ui.label(
                     RichText::new(format!(
@@ -234,7 +274,7 @@ impl TrangVietHoa {
             } else {
                 RichText::new("Đang cài trong game: chưa")
             });
-            ui.checkbox(&mut self.eng_font, "Kèm font tiếng Việt (Be Vietnam Pro)");
+            ui.checkbox(&mut self.eng_font, if la_unreal { "Thay font .ufont bằng Be Vietnam Pro (bật nếu game lỗi dấu tiếng Việt)" } else { "Kèm font tiếng Việt (Be Vietnam Pro)" });
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(
                     ui,
@@ -271,7 +311,9 @@ impl TrangVietHoa {
                     }
                 }
             });
-            let cach = if la_renpy {
+            let cach = if la_unreal {
+                "Đóng gói mod pakchunk99-viethoa_P.pak vào thư mục Paks của game (chứa Game.locres đã dịch, ghi đè đúng đường dẫn gốc; kèm font Be Vietnam Pro cho .ufont nếu tick). Không sửa file gốc. Gỡ = xóa file mod đó. Game phải đang để ngôn ngữ tiếng Anh."
+            } else if la_renpy {
                 "Ghi bản dịch vào game\\tl\\viethoa (cách dịch chuẩn của Ren'Py) + file bật tiếng Việt game\\zz_viet_hoa.rpy. Không sửa file gốc. Gỡ = xóa các file đó."
             } else {
                 "Ghi chữ đã dịch vào data\\*.json; bản gốc sao lưu ở thư mục _viet_hoa_goc trong game. Lời thoại dài được ngắt dòng lại (khung thoại tự sang trang). Gỡ = trả lại bản gốc."

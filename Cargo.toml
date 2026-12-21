@@ -1,6 +1,6 @@
 [package]
 name = "viet_hoa"
-version = "0.6.48"
+version = "0.6.49"
 edition = "2021"
 description = "Việt Hóa – dịch màn hình game, Việt hóa, lồng tiếng, phụ đề phim"
 
@@ -35,6 +35,7 @@ tempfile = "3.20"
 ww2ogg = "0.1.0"
 lewton = "0.10"
 sha2 = "0.10"
+sha1 = "0.10"
 voice-sample-core = { path = "crates/voice-sample-core" }
 
 [dependencies.windows]

@@ -20,6 +20,8 @@ pub mod tim_game;
 pub mod tomb_raider;
 pub mod train_giong;
 pub mod unity;
+pub mod unreal;
+pub mod unreal_pak;
 pub mod viec_dich;
 pub mod wem_giai_ma;
 pub mod wwise;
