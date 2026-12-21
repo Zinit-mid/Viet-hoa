@@ -190,7 +190,7 @@ pub fn ap_dung(ctx: &egui::Context) {
         *v = egui::Visuals::dark();
         v.panel_fill = Color32::TRANSPARENT;
         v.window_fill = Color32::from_rgb(4, 44, 92);
-        v.window_stroke = Stroke::new(1.0, kinh_vien());
+        v.window_stroke = Stroke::new(1.0_f32, kinh_vien());
         v.window_corner_radius = egui::CornerRadius::same(24);
         v.menu_corner_radius = egui::CornerRadius::same(16);
         v.extreme_bg_color = rgba(0, 0, 0, 90); // ô nhập
@@ -198,25 +198,25 @@ pub fn ap_dung(ctx: &egui::Context) {
         v.override_text_color = Some(CHU);
         v.hyperlink_color = CYAN;
         v.selection.bg_fill = Color32::from_rgb(62, 34, 124);
-        v.selection.stroke = Stroke::new(1.5, a(TIM, 235));
+        v.selection.stroke = Stroke::new(1.5_f32, a(TIM, 235));
         let bo = egui::CornerRadius::same(26);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, kinh_vien());
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, kinh_vien());
         v.widgets.noninteractive.corner_radius = bo;
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, CHU);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, CHU);
         v.widgets.inactive.bg_fill = rgba(3, 38, 80, 235);
         v.widgets.inactive.weak_bg_fill = rgba(3, 38, 80, 235);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, rgba(150, 225, 255, 130));
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, CHU);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, rgba(150, 225, 255, 130));
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, CHU);
         v.widgets.inactive.corner_radius = bo;
         v.widgets.hovered.bg_fill = rgba(6, 66, 128, 245);
         v.widgets.hovered.weak_bg_fill = rgba(6, 66, 128, 245);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.5, a(TIM, 200));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.5, CHU);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, a(TIM, 200));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, CHU);
         v.widgets.hovered.corner_radius = bo;
         v.widgets.active.bg_fill = rgba(8, 84, 156, 250);
         v.widgets.active.weak_bg_fill = rgba(8, 84, 156, 250);
-        v.widgets.active.bg_stroke = Stroke::new(1.5, TIM);
-        v.widgets.active.fg_stroke = Stroke::new(1.5, CHU);
+        v.widgets.active.bg_stroke = Stroke::new(1.5_f32, TIM);
+        v.widgets.active.fg_stroke = Stroke::new(1.5_f32, CHU);
         v.widgets.active.corner_radius = bo;
         v.widgets.open.corner_radius = bo;
         v.widgets.open.bg_fill = rgba(255, 255, 255, 30);
@@ -276,7 +276,7 @@ pub fn kinh_khung() -> egui::Frame {
     let m = mau_vien();
     egui::Frame::NONE
         .fill(kinh_nen())
-        .stroke(Stroke::new(1.0, a(m, 62)))
+        .stroke(Stroke::new(1.0_f32, a(m, 62)))
         .corner_radius(egui::CornerRadius::same(16))
         .inner_margin(egui::Margin::same(18))
         .shadow(epaint::Shadow {
@@ -380,7 +380,7 @@ fn ve_neon(p: &egui::Painter, rect: Rect, mau: Color32, cuong: f32) {
     p.rect_stroke(
         rect.shrink(4.5),
         br - 4.5,
-        Stroke::new(1.0, rgba(255, 255, 255, 34)),
+        Stroke::new(1.0_f32, rgba(255, 255, 255, 34)),
         egui::StrokeKind::Inside,
     );
 }
@@ -459,7 +459,7 @@ fn ve_vien(p: &egui::Painter, rect: Rect, mau: Color32, al: u8, focus: bool) {
         p.rect_stroke(
             rect,
             rect.height() / 2.0,
-            Stroke::new(2.5, Color32::WHITE),
+            Stroke::new(2.5_f32, Color32::WHITE),
             egui::StrokeKind::Inside,
         );
     } else {
@@ -472,7 +472,7 @@ fn ve_icon(p: &egui::Painter, rect: Rect, glyph: &str, mau_chu: Color32) {
     let br = rect.height() / 2.0;
     let tam = Pos2::new(rect.left() + br, rect.center().y);
     p.circle_filled(tam, br - 8.0, rgba(255, 255, 255, 14));
-    p.circle_stroke(tam, br - 8.0, Stroke::new(1.2, rgba(255, 255, 255, 85)));
+    p.circle_stroke(tam, br - 8.0, Stroke::new(1.2_f32, rgba(255, 255, 255, 85)));
     p.text(
         tam,
         egui::Align2::CENTER_CENTER,
@@ -542,13 +542,13 @@ pub fn pill_phu(ui: &mut Ui, nhan: &str, bat: bool) -> Response {
     p.rect_stroke(
         rect,
         br,
-        Stroke::new(1.4, a(TIM, if bat { 150 } else { 60 })),
+        Stroke::new(1.4_f32, a(TIM, if bat { 150 } else { 60 })),
         egui::StrokeKind::Inside,
     );
     p.rect_stroke(
         rect.shrink(3.5),
         br - 3.5,
-        Stroke::new(1.0, rgba(255, 255, 255, 26)),
+        Stroke::new(1.0_f32, rgba(255, 255, 255, 26)),
         egui::StrokeKind::Inside,
     );
     p.text(
@@ -741,7 +741,7 @@ pub fn nut_tien_do(
                     Pos2::new(r2.right(), trong.top() + 6.0),
                     Pos2::new(r2.right(), trong.bottom() - 6.0),
                 ],
-                Stroke::new(2.0, mau_hien),
+                Stroke::new(2.0_f32, mau_hien),
             );
         }
     }
@@ -892,7 +892,7 @@ pub fn cong_tac(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
     p.rect_stroke(
         g,
         15.0,
-        Stroke::new(1.2, rgba(255, 255, 255, 70)),
+        Stroke::new(1.2_f32, rgba(255, 255, 255, 70)),
         egui::StrokeKind::Inside,
     );
     p.circle_filled(
@@ -940,7 +940,7 @@ pub fn chip(ui: &mut Ui, chon: bool, nhan: &str) -> Response {
     p.rect_stroke(
         rect,
         12.0,
-        Stroke::new(1.0, if chon { a(TIM, 205) } else { kinh_vien() }),
+        Stroke::new(1.0_f32, if chon { a(TIM, 205) } else { kinh_vien() }),
         egui::StrokeKind::Inside,
     );
     p.text(

@@ -491,7 +491,7 @@ pub fn nhap_nhieu(
     }
     let tong = bo.len() + le.len();
     let mut xong = 0;
-    let mut luu_mot = |ten: &str, p: &Path, kq: &mut KetQuaNhap| {
+    let luu_mot = |ten: &str, p: &Path, kq: &mut KetQuaNhap| {
         let ten_file = format!("{}.wav", sach_ten(ten));
         match xu_ly_file(p).and_then(|m| luu(ten, &m, ghi_de)) {
             Ok(_) => kq.them.push(ten_file),

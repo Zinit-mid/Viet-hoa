@@ -74,6 +74,7 @@ pub struct TrangVietHoa {
     eng_tk: Option<engine::TkEng>,
     eng_font: bool,
     eng_mo_lai: bool,
+    eng_aes: String,
     /// loại engine đã dò của từng thư mục game (tránh dò ổ đĩa mỗi khung hình)
     eng_loai: std::collections::HashMap<PathBuf, Option<&'static str>>,
     /// dB thêm cho tiếng lồng game (Tomb Raider, Crimson Desert)
@@ -162,6 +163,7 @@ impl Default for TrangVietHoa {
             eng_tk: None,
             eng_font: true,
             eng_mo_lai: false,
+            eng_aes: String::new(),
             eng_loai: Default::default(),
             am_db: crate::am_luong::doc(crate::am_luong::Loai::Game),
         }
@@ -1352,6 +1354,7 @@ impl TrangVietHoa {
                                 "steam" => "Steam",
                                 "epic" => "Epic",
                                 "gog" => "GOG",
+                                "xbox" => "Xbox",
                                 "wwm" => "Tự phát hiện",
                                 _ => "Tự thêm",
                             };
@@ -1705,6 +1708,18 @@ impl TrangVietHoa {
                 ) {
                     lam = Some("claude");
                 }
+                if dich::openai::co_cau_hinh()
+                    && crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        &dich::openai::nhan_nut(),
+                        "Đang dịch",
+                        crate::kieu::TIM,
+                        !ban && con > 0,
+                    )
+                {
+                    lam = Some("openai");
+                }
                 if crate::kieu::nut_tien_do(
                     ui,
                     "viet_hoa",
@@ -1812,6 +1827,18 @@ impl TrangVietHoa {
                 let ds = v.viec.cau_can_dich(v.cac_cau().iter().map(String::as_str));
                 let xong = v.viec.chay_claude(ds, gioi_han, bc).map_err(|e| e.to_string())?;
                 Ok(format!("{} • tốn {:.3} USD", if xong { "Dịch bằng Claude xong hết" } else { "Chưa dịch hết (bị dừng, chạm giới hạn USD hoặc còn câu hỏng, xem nhật ký) – bấm lại để dịch tiếp" }, v.viec.tien))
+            }),
+            Some("openai") => self.chay("Đang dịch bằng API OpenAI", move |v, bc| {
+                let ds = v.viec.cau_can_dich(v.cac_cau().iter().map(String::as_str));
+                let xong = v.viec.chay_openai(ds, bc).map_err(|e| e.to_string())?;
+                Ok(if xong {
+                    "Dịch bằng API xong hết.".into()
+                } else {
+                    format!(
+                        "Chưa dịch hết: còn {} câu (bị dừng hoặc còn câu hỏng, xem nhật ký) – bấm lại để dịch tiếp",
+                        v.viec.loi
+                    )
+                })
             }),
             Some("xuat") => self.chay("Đang xuất CSV", move |v, _| {
                 let ten: String = v.ten_game.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();

@@ -49,7 +49,7 @@ fn tim_paks(d: &Path, sau: usize, ra: &mut Vec<PathBuf>) {
         let p = e.path();
         let ten = e.file_name().to_string_lossy().to_lowercase();
         if p.is_dir() {
-            if sau < 3
+            if sau < 5
                 && !matches!(
                     ten.as_str(),
                     "_viet_hoa_goc" | "saved" | "binaries" | "intermediate" | "logs"
@@ -60,6 +60,26 @@ fn tim_paks(d: &Path, sau: usize, ra: &mut Vec<PathBuf>) {
         } else if la_paks && ten.ends_with(".pak") && ten != TEN_MOD {
             ra.push(p);
         }
+    }
+}
+
+fn thu_muc_du_lieu(goc: &Path) -> PathBuf {
+    duong_dan::viet_hoa_game().join(format!("unreal_{}", super::rpg_maker::ten_thu_muc(goc)))
+}
+
+pub fn doc_khoa_aes_luu(goc: &Path) -> String {
+    std::fs::read_to_string(thu_muc_du_lieu(goc).join("khoa_aes.txt"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+pub fn luu_khoa_aes(goc: &Path, khoa: &str) {
+    let f = thu_muc_du_lieu(goc).join("khoa_aes.txt");
+    let k = khoa.trim();
+    if k.is_empty() {
+        let _ = std::fs::remove_file(f);
+    } else {
+        let _ = duong_dan::ghi_file(&f, k.as_bytes());
     }
 }
 
@@ -98,6 +118,7 @@ pub struct UnrealPak {
     pub thu_muc_paks: PathBuf,
     pub phien_ban_pak: u32,
     so_ten_nen: usize,
+    khoa_aes: Option<[u8; 32]>,
     locres: Vec<FileLocres>,
     ufont: Vec<Ufont>,
     /// pak không đọc được (mã hóa...) – để báo người dùng
@@ -113,6 +134,8 @@ impl UnrealPak {
         let Some(paks) = nhan_dang(goc) else {
             bail!("không thấy file .pak nào trong thư mục Paks của game");
         };
+        let khoa_chu = doc_khoa_aes_luu(goc);
+        let khoa_aes = super::unreal_pak::doc_khoa_aes(&khoa_chu)?;
         let mut loi: Vec<String> = Vec::new();
         // khóa đường dẫn → (chỉ số pak, mục); pak sau (tên lớn hơn) ghi đè pak trước
         let mut locres_tim: BTreeMap<String, (usize, MucPak)> = BTreeMap::new();
@@ -125,7 +148,7 @@ impl UnrealPak {
                 i + 1,
                 paks.len()
             ));
-            match Pak::mo(p) {
+            match Pak::mo_voi_khoa(p, khoa_aes) {
                 Ok(pak) => {
                     for m in &pak.tep {
                         let thap = m.duong.to_lowercase();
@@ -228,8 +251,7 @@ impl UnrealPak {
                 }
             }
         }
-        let thu_muc = duong_dan::viet_hoa_game()
-            .join(format!("unreal_{}", super::rpg_maker::ten_thu_muc(goc)));
+        let thu_muc = thu_muc_du_lieu(goc);
         std::fs::create_dir_all(&thu_muc)?;
         let mut viec = ViecDich::moi(
             thu_muc,
@@ -242,6 +264,7 @@ impl UnrealPak {
             thu_muc_paks,
             phien_ban_pak: phien_ban,
             so_ten_nen,
+            khoa_aes,
             locres,
             ufont,
             pak_loi: loi,
@@ -307,7 +330,7 @@ impl UnrealPak {
                 {
                     continue;
                 }
-                let pak = Pak::mo(&u.pak)?;
+                let pak = Pak::mo_voi_khoa(&u.pak, self.khoa_aes)?;
                 let Ok(cu) = pak.doc(&u.muc) else {
                     bo_qua_font += 1;
                     continue;

@@ -215,9 +215,34 @@ fn tim_wwm(games: &mut Vec<Game>, drives: &[PathBuf]) {
     }
 }
 
+/// Nếu chọn file `.exe` nằm trong `.../<Project>/Binaries/Win64/` (hoặc Win32/WinGDK), tự lùi lên thư mục gốc game Unreal.
+pub fn unreal_root(p: &Path) -> Option<PathBuf> {
+    let dir = if p.is_file() { p.parent()? } else { p };
+    let mut cur = Some(dir);
+    for _ in 0..4 {
+        let d = cur?;
+        let ten = d.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if ten == "binaries" {
+            let proj = d.parent()?;
+            if let Some(cha) = proj.parent() {
+                if cha.join("Engine").is_dir() {
+                    return Some(cha.to_path_buf());
+                }
+            }
+            if proj.join("Content").is_dir() {
+                return Some(proj.to_path_buf());
+            }
+        }
+        cur = d.parent();
+    }
+    None
+}
+
 pub fn them_tu_tep(p: &Path) {
     if let Some(root) = wwm_root(p) {
         them_game_tay(&root, Some(WWM_NAME));
+    } else if let Some(root) = unreal_root(p) {
+        them_game_tay(&root, None);
     } else if let Some(dir) = p.parent() {
         them_game_tay(dir, None);
     }
@@ -486,13 +511,45 @@ pub fn bo_game_tay(thu_muc: &Path) {
     }
 }
 
-/// Tất cả game (Steam, Epic, GOG, tự thêm), bỏ trùng thư mục, xếp theo tên.
+fn tim_xbox(drives: &[PathBuf]) -> Vec<Game> {
+    let mut kq = Vec::new();
+    for o in drives {
+        let xb = o.join("XboxGames");
+        let Ok(rd) = std::fs::read_dir(&xb) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let ten = e.file_name().to_string_lossy().into_owned();
+            if ten.starts_with('.') {
+                continue;
+            }
+            let content = p.join("Content");
+            let thu_muc = if content.is_dir() { content } else { p };
+            if std::fs::read_dir(&thu_muc).map(|mut r| r.next().is_some()).unwrap_or(false) {
+                kq.push(Game {
+                    nguon: "xbox".into(),
+                    ma: chuan(&thu_muc),
+                    ten,
+                    thu_muc,
+                    phien_ban: String::new(),
+                });
+            }
+        }
+    }
+    kq
+}
+
+/// Tất cả game (Steam, Epic, GOG, Xbox, tự thêm), bỏ trùng thư mục, xếp theo tên.
 pub fn tim_tat_ca() -> Vec<Game> {
+    let drives = local_drives();
     let mut kq = tim_steam();
     kq.extend(tim_epic());
     kq.extend(tim_gog());
+    kq.extend(tim_xbox(&drives));
     kq.extend(game_tay());
-    tim_wwm(&mut kq, &local_drives());
+    tim_wwm(&mut kq, &drives);
     for g in &mut kq {
         let name = g.ten.to_ascii_lowercase().replace(' ', "");
         if (g.nguon == "steam" && g.ma == "3564740") || name.contains("wherewindsmeet") || name == "wwm_standard" {

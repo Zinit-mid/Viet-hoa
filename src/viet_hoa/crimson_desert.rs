@@ -794,7 +794,7 @@ pub fn xuat_bang_thu_cuoi(
     ];
     std::fs::create_dir_all(thu_ra)?;
     let mut ra = Vec::new();
-    let mut ghi =
+    let ghi =
         |nhom: &Path, f: &cd::TepPamt, tien_to: &str, ra: &mut Vec<String>| -> Result<()> {
             bao(&format!("Đang xuất {}{}...", f.ten, f.duoi));
             let ten = format!("{tien_to}{}{}", f.ten, f.duoi);

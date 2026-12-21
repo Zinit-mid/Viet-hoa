@@ -680,8 +680,13 @@ impl ViecDich {
         let _ = duong_dan::ghi_file(&self.duong_do_luong, d.to_string().as_bytes());
     }
 
-    /// Dịch một lô bằng Claude; trả (bản dịch | None nếu hỏng, tiền).
-    fn dich_lo_claude(&self, lo: &[String], gia: [f64; 2]) -> Result<(Vec<Option<String>>, f64)> {
+    /// Dịch một lô bằng Claude hoặc API chuẩn OpenAI; trả (bản dịch | None nếu hỏng, tiền).
+    fn dich_lo_claude(
+        &self,
+        lo: &[String],
+        gia: [f64; 2],
+        dung_openai: bool,
+    ) -> Result<(Vec<Option<String>>, f64)> {
         let mut ten: Vec<String> = lo
             .iter()
             .flat_map(|v| self.bang_ten.trong(v))
@@ -714,8 +719,14 @@ impl ViecDich {
         let mut tien = 0.0;
         let mut kq = None;
         for _ in 0..2 {
-            let (chu, vao, ra) = claude::goi_day_du(&self.huong_dan, &noi_dung, toi_da)?;
-            tien += vao as f64 * gia[0] / 1e6 + ra as f64 * gia[1] / 1e6;
+            let (chu, vao, ra) = if dung_openai {
+                crate::dich::openai::goi_day_du(&self.huong_dan, &noi_dung, toi_da)?
+            } else {
+                claude::goi_day_du(&self.huong_dan, &noi_dung, toi_da)?
+            };
+            if !dung_openai {
+                tien += vao as f64 * gia[0] / 1e6 + ra as f64 * gia[1] / 1e6;
+            }
             if let Ok(v) = tach_json(&chu, lo.len()) {
                 kq = Some(v);
                 break;
@@ -725,8 +736,8 @@ impl ViecDich {
             if lo.len() > 1 {
                 // chia đôi rồi thử lại
                 let giua = lo.len() / 2;
-                let (mut a, ta) = self.dich_lo_claude(&lo[..giua], gia)?;
-                let (b, tb) = self.dich_lo_claude(&lo[giua..], gia)?;
+                let (mut a, ta) = self.dich_lo_claude(&lo[..giua], gia, dung_openai)?;
+                let (b, tb) = self.dich_lo_claude(&lo[giua..], gia, dung_openai)?;
                 a.extend(b);
                 return Ok((a, tien + ta + tb));
             }
@@ -743,7 +754,7 @@ impl ViecDich {
         ))
     }
 
-    /// Một vòng dịch Claude 4 luồng trên `ds`. Trả (tiền vòng này, lỗi dừng nếu có).
+    /// Một vòng dịch API 4 luồng trên `ds`. Trả (tiền vòng này, lỗi dừng nếu có).
     fn vong_claude(
         &mut self,
         ds: &[String],
@@ -752,6 +763,7 @@ impl ViecDich {
         bc: &dyn BaoCao,
         cau_moi_lo: usize,
         ten_vong: &str,
+        dung_openai: bool,
     ) -> Result<(f64, Option<String>)> {
         let tong = ds.len();
         let gia = doc_gia();
@@ -778,7 +790,7 @@ impl ViecDich {
                     let Some(lo) = hang.lock().unwrap().next() else {
                         return;
                     };
-                    match viec.dich_lo_claude(&lo, gia) {
+                    match viec.dich_lo_claude(&lo, gia, dung_openai) {
                         Ok((kq, tien)) => {
                             let mut doi = 0;
                             let mut hong = 0;
@@ -794,7 +806,9 @@ impl ViecDich {
                                     }
                                 }
                             }
-                            viec.ghi_do_luong(lo.iter().map(|v| v.chars().count()).sum(), tien);
+                            if !dung_openai {
+                                viec.ghi_do_luong(lo.iter().map(|v| v.chars().count()).sum(), tien);
+                            }
                             let mut c = chung.lock().unwrap();
                             c.0 += lo.len();
                             c.1 += tien;
@@ -836,6 +850,21 @@ impl ViecDich {
         gioi_han_usd: f64,
         bc: &dyn BaoCao,
     ) -> Result<bool> {
+        self.chay_api(ds, gioi_han_usd, bc, false)
+    }
+
+    /// Dịch bằng API chuẩn OpenAI (Gemini / DeepSeek / OpenRouter / LM Studio...) 4 luồng.
+    pub fn chay_openai(&mut self, ds: Vec<String>, bc: &dyn BaoCao) -> Result<bool> {
+        self.chay_api(ds, f64::MAX, bc, true)
+    }
+
+    fn chay_api(
+        &mut self,
+        ds: Vec<String>,
+        gioi_han_usd: f64,
+        bc: &dyn BaoCao,
+        dung_openai: bool,
+    ) -> Result<bool> {
         if ds.is_empty() {
             bc.bao("Đã dịch xong hết.");
             return Ok(true);
@@ -853,8 +882,15 @@ impl ViecDich {
             if can.is_empty() {
                 break;
             }
-            let (tien, loi_dung) =
-                self.vong_claude(&can, gioi_han_usd, self.tien, bc, cau_lo, ten)?;
+            let (tien, loi_dung) = self.vong_claude(
+                &can,
+                gioi_han_usd,
+                self.tien,
+                bc,
+                cau_lo,
+                ten,
+                dung_openai,
+            )?;
             self.tien += tien;
             if let Some(e) = loi_dung {
                 bc.bao(&format!("Dừng: {e}"));

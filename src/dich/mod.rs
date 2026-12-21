@@ -5,6 +5,7 @@ pub mod bo_nho;
 pub mod claude;
 pub mod google;
 pub mod offline;
+pub mod openai;
 pub mod the;
 
 use std::sync::Mutex;

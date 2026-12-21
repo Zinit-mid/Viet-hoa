@@ -1,12 +1,12 @@
 [package]
 name = "viet_hoa"
-version = "0.6.50"
+version = "0.6.51"
 edition = "2021"
 description = "Việt Hóa – dịch màn hình game, Việt hóa, lồng tiếng, phụ đề phim"
 
 [workspace]
-members = ["crates/voice-sample-core"]
-default-members = [".", "crates/voice-sample-core"]
+members = ["crates/voice-sample-core", "crates/viet-hoa-core"]
+default-members = [".", "crates/voice-sample-core", "crates/viet-hoa-core"]
 
 [[bin]]
 name = "VietHoa"
@@ -37,6 +37,7 @@ lewton = "0.10"
 sha2 = "0.10"
 sha1 = "0.10"
 voice-sample-core = { path = "crates/voice-sample-core" }
+viet-hoa-core = { path = "crates/viet-hoa-core" }
 
 [dependencies.windows]
 version = "0.61"

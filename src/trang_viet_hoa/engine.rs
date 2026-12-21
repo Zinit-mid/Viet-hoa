@@ -124,6 +124,7 @@ impl TrangVietHoa {
         self.cd = None;
         self.tr = None;
         self.eng_tk = None;
+        self.eng_aes = unreal::doc_khoa_aes_luu(&thu_muc);
         self.hoi_go = false;
         *self.tt.lock().unwrap() = TienTrinh::default();
         let o = Arc::new(Mutex::new(None));
@@ -168,7 +169,25 @@ impl TrangVietHoa {
                     RichText::new("Chưa đọc được chữ của game (xem lỗi ở trên).")
                         .color(Color32::LIGHT_RED),
                 );
-                if ui.button("Thử đọc lại").clicked() {
+                let goc_ue = self
+                    .chon
+                    .and_then(|i| self.games.as_ref()?.get(i))
+                    .filter(|gm| unreal::nhan_dang(&gm.thu_muc).is_some())
+                    .map(|gm| gm.thu_muc.clone());
+                if let Some(goc) = goc_ue {
+                    ui.horizontal(|ui| {
+                        ui.label("Khóa AES (nếu pak mã hóa):");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.eng_aes)
+                                .hint_text("0x... (64 ký tự hex, để trống nếu không mã hóa)")
+                                .desired_width(340.0),
+                        );
+                    });
+                    if ui.button("Lưu khóa & thử đọc lại").clicked() {
+                        unreal::luu_khoa_aes(&goc, &self.eng_aes);
+                        self.eng_mo_lai = true;
+                    }
+                } else if ui.button("Thử đọc lại").clicked() {
                     self.eng_mo_lai = true;
                 }
             }
@@ -242,6 +261,18 @@ impl TrangVietHoa {
                     !ban && con > 0 && dich::claude::co_khoa(),
                 ) {
                     lam = Some("claude");
+                }
+                if dich::openai::co_cau_hinh()
+                    && crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        &dich::openai::nhan_nut(),
+                        "Đang dịch",
+                        crate::kieu::TIM,
+                        !ban && con > 0,
+                    )
+                {
+                    lam = Some("openai");
                 }
                 if crate::kieu::nut_tien_do(
                     ui,
@@ -356,6 +387,19 @@ impl TrangVietHoa {
                     },
                     v.tien
                 ))
+            }),
+            Some("openai") => self.chay_eng("Đang dịch bằng API OpenAI", move |x, bc| {
+                let ds = x.cau_can_dich();
+                let v = x.viec_mut();
+                let ok = v.chay_openai(ds, bc).map_err(|e| e.to_string())?;
+                Ok(if ok {
+                    "Dịch bằng API xong. Bấm Cài Việt hóa (tắt game trước).".into()
+                } else {
+                    format!(
+                        "Chưa dịch hết: còn {} câu (bị dừng hoặc còn câu hỏng, xem nhật ký) – bấm lại để dịch tiếp",
+                        v.loi
+                    )
+                })
             }),
             Some("cai") => {
                 self.eng_tk = None;

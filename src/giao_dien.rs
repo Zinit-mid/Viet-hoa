@@ -132,6 +132,9 @@ pub struct App {
     logo: egui::TextureHandle,
     o_khoa: String,
     o_khoa_deepl: String,
+    o_khoa_openai: String,
+    o_openai_url: String,
+    o_openai_model: String,
     thong_bao: String,
     /// đã đặt cỡ + vị trí cửa sổ ở lần mở đầu tiên
     da_xep_cua_so: bool,
@@ -180,6 +183,9 @@ impl App {
             ),
             o_khoa: String::new(),
             o_khoa_deepl: String::new(),
+            o_khoa_openai: String::new(),
+            o_openai_url: dich::openai::url(),
+            o_openai_model: dich::openai::model(),
             thong_bao: String::new(),
             da_xep_cua_so: false,
             bao_chuyen,
@@ -275,7 +281,7 @@ impl App {
                                             egui::pos2(ro.rect.left(), y),
                                             egui::pos2(ro.rect.right(), y),
                                         ],
-                                        egui::Stroke::new(3.0, k::TIM),
+                                        egui::Stroke::new(3.0_f32, k::TIM),
                                     );
                                 }
                                 if ro.clicked() {
@@ -359,7 +365,7 @@ impl App {
                             p.rect_stroke(
                                 rect,
                                 16.0,
-                                egui::Stroke::new(1.4, crate::kieu::rgba(185, 138, 255, 190)),
+                                egui::Stroke::new(1.4_f32, crate::kieu::rgba(185, 138, 255, 190)),
                                 egui::StrokeKind::Inside,
                             );
                         } else if ph.hovered() {
@@ -1093,6 +1099,83 @@ impl App {
                     }
                 });
             }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("API chuẩn OpenAI (Gemini / DeepSeek / OpenRouter / LM Studio):").strong());
+                ui.label(if dich::openai::co_cau_hinh() {
+                    RichText::new("✔ sẵn sàng").color(Color32::LIGHT_GREEN)
+                } else {
+                    RichText::new("chưa cấu hình").color(Color32::YELLOW)
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Mẫu nhanh:");
+                for &(ten, u, m) in dich::openai::MAU {
+                    if ui.small_button(ten).clicked() {
+                        self.o_openai_url = u.to_string();
+                        self.o_openai_model = m.to_string();
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("URL:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.o_openai_url)
+                        .desired_width(340.0),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Model:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.o_openai_model)
+                        .desired_width(220.0),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("API Key:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.o_khoa_openai)
+                        .password(true)
+                        .hint_text(if cau_hinh::doc_khoa(dich::openai::FILE_KHOA).is_some() {
+                            "đã có mã (dán mới để thay)"
+                        } else {
+                            "dán API key (để trống nếu dùng LM Studio)"
+                        })
+                        .desired_width(280.0),
+                );
+                if ui.button("Lưu API OpenAI").clicked() {
+                    let mut ok = true;
+                    if let Err(e) = cau_hinh::luu_khoa(dich::openai::FILE_URL, &self.o_openai_url) {
+                        self.thong_bao = format!("Lỗi lưu URL: {e}");
+                        ok = false;
+                    }
+                    if ok {
+                        if let Err(e) =
+                            cau_hinh::luu_khoa(dich::openai::FILE_MODEL, &self.o_openai_model)
+                        {
+                            self.thong_bao = format!("Lỗi lưu model: {e}");
+                            ok = false;
+                        }
+                    }
+                    if ok && !self.o_khoa_openai.trim().is_empty() {
+                        if let Err(e) =
+                            cau_hinh::luu_khoa(dich::openai::FILE_KHOA, &self.o_khoa_openai)
+                        {
+                            self.thong_bao = format!("Lỗi lưu mã API: {e}");
+                            ok = false;
+                        } else {
+                            self.o_khoa_openai.clear();
+                        }
+                    }
+                    if ok {
+                        dich::openai::KHOA_HONG.store(false, Ordering::Relaxed);
+                        self.thong_bao = format!(
+                            "Đã lưu cấu hình API OpenAI ({})",
+                            self.o_openai_model.trim()
+                        );
+                    }
+                }
+            });
             ui.label(
                 RichText::new(
                     "Mã chỉ lưu trong du_lieu trên máy này, không gửi đi đâu ngoài máy chủ dịch.",
