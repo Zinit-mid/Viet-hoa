@@ -1330,6 +1330,16 @@ impl TrangVietHoa {
             }
         } else {
             the(ui, "THƯ VIỆN GAME", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Tìm lại game").clicked() { tim_lai = true; }
+                    if ui.button("+ Chọn file game (.exe)").clicked() {
+                        if let Some(p) = rfd::FileDialog::new().add_filter("Game", &["exe"]).pick_file() {
+                            tim_game::them_tu_tep(&p);
+                            tim_lai = true;
+                        }
+                    }
+                    ui.label("Where Winds Meet: chọn wwm.exe trong Engine → Binaries → Win64r hoặc Win64rh.");
+                });
                 let games = self.games.as_ref().unwrap();
                 let eng_loai = &mut self.eng_loai;
                 egui::Grid::new("game")
@@ -1342,6 +1352,7 @@ impl TrangVietHoa {
                                 "steam" => "Steam",
                                 "epic" => "Epic",
                                 "gog" => "GOG",
+                                "wwm" => "Tự phát hiện",
                                 _ => "Tự thêm",
                             };
                             ui.label(RichText::new(&g.ten).strong());
@@ -1423,7 +1434,11 @@ impl TrangVietHoa {
                             .set_title("Chọn thư mục game")
                             .pick_folder()
                         {
-                            tim_game::them_game_tay(&p, None);
+                            if let Some(root) = tim_game::wwm_root(&p) {
+                                tim_game::them_game_tay(&root, Some("Where Winds Meet"));
+                            } else {
+                                tim_game::them_game_tay(&p, None);
+                            }
                             tim_lai = true;
                         }
                     }

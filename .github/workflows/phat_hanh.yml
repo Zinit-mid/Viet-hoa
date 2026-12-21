@@ -80,6 +80,10 @@ jobs:
         if: steps.chk.outputs.bo != 'true'
         run: cargo build --release --locked
 
+      - name: Test Where Winds Meet detection
+        if: steps.chk.outputs.bo != 'true'
+        run: cargo test --locked wwm_layouts
+
       - name: Verify runtime and window close
         if: steps.chk.outputs.bo != 'true'
         run: cargo test --locked embedded_runtime_and_close -- --ignored --nocapture

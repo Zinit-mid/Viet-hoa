@@ -141,6 +141,88 @@ pub fn doc_vdf(chu: &str) -> Vdf {
     khoi(&the, &mut vt)
 }
 
+
+const WWM_NAME: &str = "Where Winds Meet";
+const WWM_EXES: &[&str] = &[
+    "Engine/Binaries/Win64r/wwm.exe",
+    "Engine/Binaries/Win64rh/wwm.exe",
+    "Engine/Binaries/Win64/wwm.exe",
+];
+
+pub fn wwm_root(p: &Path) -> Option<PathBuf> {
+    // A user may select wwm.exe, its parent, the game or launcher folder.
+    let dir = if p.is_file() { p.parent()? } else { p };
+    for root in dir.ancestors().take(4) {
+        if WWM_EXES.iter().any(|rel| root.join(rel).is_file()) {
+            return Some(root.to_owned());
+        }
+    }
+    for child in ["wwm_standard", "Where Winds Meet", "WhereWindsMeet", "Where Winds Meet/wwm_standard", "WhereWindsMeet/wwm_standard"] {
+        let root = dir.join(child);
+        if WWM_EXES.iter().any(|rel| root.join(rel).is_file()) {
+            return Some(root);
+        }
+    }
+    None
+}
+
+fn local_drives() -> Vec<PathBuf> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    (b'A'..=b'Z').filter_map(|letter| {
+        let s = format!("{}:\\", letter as char);
+        let wide: Vec<_> = s.encode_utf16().chain([0]).collect();
+        // SAFETY: wide is a live, NUL-terminated drive root. DRIVE_FIXED = 3.
+        (unsafe { GetDriveTypeW(wide.as_ptr()) } == 3).then(|| PathBuf::from(s))
+    }).collect()
+}
+
+fn tim_wwm(games: &mut Vec<Game>, drives: &[PathBuf]) {
+    let mut candidates = Vec::new();
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for view in [KEY_WOW64_32KEY, KEY_WOW64_64KEY] {
+            let Ok(k) = RegKey::predef(hive).open_subkey_with_flags(
+                r"Software\Microsoft\Windows\CurrentVersion\Uninstall", KEY_READ | view
+            ) else { continue };
+            for key in k.enum_keys().flatten() {
+                let Ok(app) = k.open_subkey_with_flags(key, KEY_READ | view) else { continue };
+                let name: String = app.get_value("DisplayName").unwrap_or_default();
+                if !name.to_ascii_lowercase().replace(' ', "").contains("wherewindsmeet") { continue; }
+                for field in ["InstallLocation", "DisplayIcon", "UninstallString"] {
+                    if let Ok(value) = app.get_value::<String, _>(field) {
+                        let path = value.trim().trim_start_matches('"').split('"').next().unwrap_or("").trim_end_matches(",0");
+                        let p = PathBuf::from(path);
+                        if p.is_absolute() { candidates.push(p); }
+                    }
+                }
+            }
+        }
+    }
+    for drive in drives {
+        for base in ["", "Games", "Game", "NetEase", "NetEase Games", "Program Files", "Program Files (x86)", "Program Files/NetEase", "Program Files/NetEase Games", "Epic Games", "SteamLibrary/steamapps/common", "Steam/steamapps/common"] {
+            let dir = drive.join(base);
+            if dir.is_dir() { candidates.push(dir); }
+        }
+    }
+    let mut seen = HashSet::new();
+    for p in candidates {
+        if !seen.insert(chuan(&p)) { continue; }
+        if let Some(root) = wwm_root(&p) {
+            games.push(Game { nguon:"wwm".into(), ma:chuan(&root), ten:WWM_NAME.into(), thu_muc:root, phien_ban:String::new() });
+        }
+    }
+}
+
+pub fn them_tu_tep(p: &Path) {
+    if let Some(root) = wwm_root(p) {
+        them_game_tay(&root, Some(WWM_NAME));
+    } else if let Some(dir) = p.parent() {
+        them_game_tay(dir, None);
+    }
+}
+
 pub fn tim_steam() -> Vec<Game> {
     let mut goc: Vec<PathBuf> = [
         doc_reg(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
@@ -161,6 +243,10 @@ pub fn tim_steam() -> Vec<Game> {
         )
         .join("Steam"),
     );
+    for drive in local_drives() {
+        goc.push(drive.join("SteamLibrary"));
+        goc.push(drive.join("Steam"));
+    }
     let mut thu_vien = Vec::new();
     for g in goc.into_iter().filter(|g| g.is_dir()) {
         thu_vien.push(g.clone());
@@ -368,6 +454,18 @@ pub fn tim_tat_ca() -> Vec<Game> {
     kq.extend(tim_epic());
     kq.extend(tim_gog());
     kq.extend(game_tay());
+    tim_wwm(&mut kq, &local_drives());
+    for g in &mut kq {
+        let name = g.ten.to_ascii_lowercase().replace(' ', "");
+        if (g.nguon == "steam" && g.ma == "3564740") || name.contains("wherewindsmeet") || name == "wwm_standard" {
+            if g.nguon != "tay" {
+                if let Some(root) = wwm_root(&g.thu_muc) {
+                g.thu_muc = root;
+                g.ten = WWM_NAME.into();
+                }
+            }
+        }
+    }
     let mut da = HashSet::new();
     kq.retain(|g| da.insert(chuan(&g.thu_muc)));
     kq.sort_by_key(|g| g.ten.to_lowercase());
@@ -377,6 +475,23 @@ pub fn tim_tat_ca() -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wwm_layouts() {
+        let base = std::env::temp_dir().join(format!("vh-wwm-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        for (n, rel) in WWM_EXES.iter().enumerate() {
+            let folder = base.join(n.to_string()).join("Where Winds Meet");
+            let root = if n == 0 { folder.clone() } else { folder.join("wwm_standard") };
+            let exe = root.join(rel);
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            assert!(wwm_root(&folder).is_none());
+            std::fs::write(&exe, b"").unwrap();
+            assert_eq!(wwm_root(&folder), Some(root.clone()));
+            assert_eq!(wwm_root(&exe), Some(root.clone()));
+            assert_eq!(wwm_root(exe.parent().unwrap()), Some(root));
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     /// Thử thật trên máy: cargo test -- --ignored tim_that --nocapture
     #[test]
