@@ -125,6 +125,21 @@ struct Chan {
     ten_nen: Vec<String>,
 }
 
+/// Pak bản 8A (UE 4.22, vd Remnant): chân pak có 4 tên nén (4×32 byte) và mục nén trong mỗi bản ghi dài 1 byte (u8) thay vì 4 byte (u32).
+fn la_v8a(phien_ban: u32, so_ten_nen: usize) -> bool {
+    phien_ban == 8 && so_ten_nen == 4
+}
+
+fn duoi_chan_hop_le(v: u32, duoi: usize) -> bool {
+    match v {
+        1..=7 => duoi == 0,
+        8 => duoi == 128 || duoi == 160,
+        9 => duoi == 161,
+        10..=11 => duoi == 160,
+        _ => false,
+    }
+}
+
 fn doc_chan(f: &mut File) -> Result<Chan> {
     let dai = f.metadata()?.len();
     let n = dai.min(400) as usize;
@@ -132,12 +147,13 @@ fn doc_chan(f: &mut File) -> Result<Chan> {
     let mut b = vec![0u8; n];
     f.read_exact(&mut b)?;
     let mg = MAGIC.to_le_bytes();
-    // lấy lần xuất hiện cuối cùng mà phiên bản hợp lệ
+    // lấy lần xuất hiện cuối cùng mà phiên bản và độ dài đuôi khớp chuẩn Unreal
     let mut vt = None;
     for p in (0..=n.saturating_sub(44)).rev() {
         if b[p..p + 4] == mg {
             let v = u32::from_le_bytes(b[p + 4..p + 8].try_into().unwrap());
-            if (1..=64).contains(&v) {
+            let duoi = n - (p + 44);
+            if duoi_chan_hop_le(v, duoi) {
                 vt = Some(p);
                 break;
             }
@@ -192,11 +208,11 @@ fn vi_tri_ma_hoa_gon(b: &[u8], vt: usize) -> Result<u64> {
 }
 
 /// Bản ghi không mã hóa gọn (kiểu cũ), trả về vị trí dữ liệu.
-fn bo_qua_ban_ghi(r: &mut Doc) -> Result<u64> {
+fn bo_qua_ban_ghi(r: &mut Doc, nen_u8: bool) -> Result<u64> {
     let vt = r.u64()?;
     r.u64()?;
     r.u64()?;
-    let nen = r.u32()?;
+    let nen = if nen_u8 { r.u8()? as u32 } else { r.u32()? };
     r.lay(20)?;
     if nen != 0 {
         let n = r.u32()? as usize;
@@ -229,11 +245,12 @@ impl Pak {
         if so < 0 {
             bail!("chỉ mục pak lỗi");
         }
+        let nen_u8 = la_v8a(c.phien_ban, c.ten_nen.len());
         let mut tep = Vec::new();
         if c.phien_ban < 10 {
             for _ in 0..so {
                 let duong = r.fstr()?;
-                let vi_tri = bo_qua_ban_ghi(&mut r)?;
+                let vi_tri = bo_qua_ban_ghi(&mut r, nen_u8)?;
                 tep.push(MucPak { duong, vi_tri });
             }
         } else {
@@ -254,7 +271,7 @@ impl Pak {
             let n_khac = r.u32().unwrap_or(0) as usize;
             let mut khac = Vec::with_capacity(n_khac);
             for _ in 0..n_khac {
-                khac.push(bo_qua_ban_ghi(&mut r)?);
+                khac.push(bo_qua_ban_ghi(&mut r, false)?);
             }
             if fdi_dai == 0 || fdi_dai > CHI_MUC_TOI_DA {
                 bail!("chỉ mục thư mục pak có kích thước lạ");
@@ -271,6 +288,9 @@ impl Pak {
                 for _ in 0..so_file {
                     let ten = d.fstr()?;
                     let loc = d.i32()?;
+                    if loc == i32::MIN {
+                        continue;
+                    }
                     let vi_tri = if loc >= 0 {
                         vi_tri_ma_hoa_gon(gon, loc as usize)?
                     } else {
@@ -327,12 +347,22 @@ impl Pak {
     pub fn doc(&self, m: &MucPak) -> Result<Vec<u8>> {
         let mut f = File::open(&self.duong)?;
         f.seek(SeekFrom::Start(m.vi_tri))?;
-        let mut h = [0u8; 8 + 8 + 8 + 4 + 20];
-        f.read_exact(&mut h)?;
-        let _vt = u64::from_le_bytes(h[0..8].try_into().unwrap());
-        let nen_dai = u64::from_le_bytes(h[8..16].try_into().unwrap());
-        let goc_dai = u64::from_le_bytes(h[16..24].try_into().unwrap());
-        let so_nen = u32::from_le_bytes(h[24..28].try_into().unwrap());
+        let mut h24 = [0u8; 24];
+        f.read_exact(&mut h24)?;
+        let _vt = u64::from_le_bytes(h24[0..8].try_into().unwrap());
+        let nen_dai = u64::from_le_bytes(h24[8..16].try_into().unwrap());
+        let goc_dai = u64::from_le_bytes(h24[16..24].try_into().unwrap());
+        let so_nen = if la_v8a(self.phien_ban, self.so_ten_nen) {
+            let mut b1 = [0u8; 1];
+            f.read_exact(&mut b1)?;
+            b1[0] as u32
+        } else {
+            let mut b4 = [0u8; 4];
+            f.read_exact(&mut b4)?;
+            u32::from_le_bytes(b4)
+        };
+        let mut hs = [0u8; 20];
+        f.read_exact(&mut hs)?;
         let mut khoi: Vec<(u64, u64)> = Vec::new();
         if so_nen != 0 {
             let mut n4 = [0u8; 4];
@@ -375,7 +405,11 @@ impl Pak {
                 }
                 let mut ra = Vec::with_capacity(goc_dai as usize);
                 if khoi.is_empty() {
-                    khoi.push((dau_du_lieu - m.vi_tri, dau_du_lieu - m.vi_tri + nen_dai));
+                    if self.phien_ban >= 5 {
+                        khoi.push((dau_du_lieu - m.vi_tri, dau_du_lieu - m.vi_tri + nen_dai));
+                    } else {
+                        khoi.push((dau_du_lieu, dau_du_lieu + nen_dai));
+                    }
                 }
                 let _ = co_khoi;
                 for (a, z) in khoi {
@@ -456,6 +490,7 @@ impl GhiPak {
     /// Tạo toàn bộ nội dung file pak.
     pub fn dong_goi(&self) -> Result<Vec<u8>> {
         let v = self.phien_ban;
+        let nen_u8 = la_v8a(v, self.so_ten_nen);
         let mut ra: Vec<u8> = Vec::new();
         // (đường dẫn, vị trí, độ dài, sha1)
         let mut muc: Vec<(&str, u64, u64, [u8; 20])> = Vec::new();
@@ -465,7 +500,11 @@ impl GhiPak {
             ra.extend(0u64.to_le_bytes());
             ra.extend((nd.len() as u64).to_le_bytes());
             ra.extend((nd.len() as u64).to_le_bytes());
-            ra.extend(0u32.to_le_bytes());
+            if nen_u8 {
+                ra.push(0);
+            } else {
+                ra.extend(0u32.to_le_bytes());
+            }
             ra.extend(hs);
             ra.push(0);
             ra.extend(0u32.to_le_bytes());
@@ -483,7 +522,11 @@ impl GhiPak {
                 chi_muc.extend(vt.to_le_bytes());
                 chi_muc.extend(dai.to_le_bytes());
                 chi_muc.extend(dai.to_le_bytes());
-                chi_muc.extend(0u32.to_le_bytes());
+                if nen_u8 {
+                    chi_muc.push(0);
+                } else {
+                    chi_muc.extend(0u32.to_le_bytes());
+                }
                 chi_muc.extend(hs);
                 chi_muc.push(0);
                 chi_muc.extend(0u32.to_le_bytes());
@@ -619,8 +662,8 @@ impl GhiPak {
 mod tests {
     use super::*;
 
-    fn thu(phien_ban: u32) {
-        let mut g = GhiPak::moi(phien_ban, 5).unwrap();
+    fn thu(phien_ban: u32, so_ten_nen: usize) {
+        let mut g = GhiPak::moi(phien_ban, so_ten_nen).unwrap();
         g.tep.insert(
             "Game/Content/Localization/Game/en/Game.locres".into(),
             b"xin chao".to_vec(),
@@ -632,6 +675,9 @@ mod tests {
         g.ghi(&p).unwrap();
         let pak = Pak::mo(&p).unwrap();
         assert_eq!(pak.phien_ban, phien_ban);
+        if phien_ban >= 8 {
+            assert_eq!(pak.so_ten_nen, so_ten_nen);
+        }
         assert_eq!(pak.mount, MOUNT_CHUAN);
         assert_eq!(pak.tep.len(), 3);
         for m in &pak.tep {
@@ -643,14 +689,16 @@ mod tests {
     #[test]
     fn vong_tron_cac_phien_ban() {
         for v in 3..=11 {
-            thu(v);
+            thu(v, 5);
         }
+        // UE 4.22 (V8A): 4 tên nén + mục nén 1 byte
+        thu(8, 4);
     }
 
-    #[test]
-    fn doc_pak_nen_zlib() {
-        // dựng tay pak v8 có 1 file nén zlib 2 khối
+    fn thu_nen_zlib(so_ten_nen: usize) {
+        // dựng tay pak v8 (8A: 4 tên nén + u8; 8B: 5 tên nén + u32) có 1 file nén zlib 2 khối
         use flate2::{write::ZlibEncoder, Compression};
+        let v8a = so_ten_nen == 4;
         let goc: Vec<u8> = (0..300u32).flat_map(|i| i.to_le_bytes()).collect();
         let (a, b) = goc.split_at(600);
         let nen = |x: &[u8]| {
@@ -660,12 +708,16 @@ mod tests {
         };
         let (na, nb) = (nen(a), nen(b));
         let mut f: Vec<u8> = Vec::new();
-        let dau = 8 + 8 + 8 + 4 + 20 + 4 + 32 + 1 + 4;
-        let mut rec = |f: &mut Vec<u8>, vt: u64| {
+        let dau = 8 + 8 + 8 + if v8a { 1 } else { 4 } + 20 + 4 + 32 + 1 + 4;
+        let rec = |f: &mut Vec<u8>, vt: u64| {
             f.extend(vt.to_le_bytes());
             f.extend(((na.len() + nb.len()) as u64).to_le_bytes());
             f.extend((goc.len() as u64).to_le_bytes());
-            f.extend(1u32.to_le_bytes());
+            if v8a {
+                f.push(1u8);
+            } else {
+                f.extend(1u32.to_le_bytes());
+            }
             f.extend([0u8; 20]);
             f.extend(2u32.to_le_bytes());
             f.extend((dau as u64).to_le_bytes());
@@ -692,7 +744,7 @@ mod tests {
         f.extend(vt_chi.to_le_bytes());
         f.extend((ci.len() as u64).to_le_bytes());
         f.extend(sha1(&ci));
-        for i in 0..5 {
+        for i in 0..so_ten_nen {
             let mut t = [0u8; 32];
             if i == 0 {
                 t[..4].copy_from_slice(b"Zlib");
@@ -703,6 +755,13 @@ mod tests {
         let p = d.path().join("z.pak");
         std::fs::write(&p, &f).unwrap();
         let pak = Pak::mo(&p).unwrap();
+        assert_eq!(pak.so_ten_nen, so_ten_nen);
         assert_eq!(pak.doc(&pak.tep[0]).unwrap(), goc);
+    }
+
+    #[test]
+    fn doc_pak_nen_zlib() {
+        thu_nen_zlib(5);
+        thu_nen_zlib(4);
     }
 }

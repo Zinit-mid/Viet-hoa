@@ -74,6 +74,7 @@ fn la_ten_ngon_ngu(s: &str) -> bool {
 
 fn khoa_duong_dan(pak: &Pak, m: &MucPak) -> String {
     pak.day_du(m)
+        .replace('\\', "/")
         .trim_start_matches("../")
         .trim_start_matches('/')
         .to_string()
