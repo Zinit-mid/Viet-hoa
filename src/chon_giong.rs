@@ -54,6 +54,7 @@ impl BangChonGiong {
 
         egui::Window::new(tieu_de)
             .id(egui::Id::new("bang_chon_giong_lon"))
+            .order(egui::Order::Foreground)
             .open(&mut mo)
             .collapsible(false)
             .resizable(true)

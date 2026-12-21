@@ -55,6 +55,10 @@ pub struct TrangLongTieng {
     them: crate::them_giong::ThemGiong,
     bang_giong: crate::chon_giong::BangChonGiong,
     nguoi_dang_chon: Option<String>,
+    mo_bang_nguoi: bool,
+    tim_nguoi: String,
+    /// 0 = ưu tiên có câu Việt (nếu có), 1 = tất cả, 2 = chưa gán giọng
+    loc_nguoi: u8,
     am_db: f64,
 }
 
@@ -74,6 +78,9 @@ impl Default for TrangLongTieng {
             them: Default::default(),
             bang_giong: Default::default(),
             nguoi_dang_chon: None,
+            mo_bang_nguoi: false,
+            tim_nguoi: String::new(),
+            loc_nguoi: 0,
             am_db: crate::am_luong::doc(crate::am_luong::Loai::Game),
         }
     }
@@ -462,47 +469,206 @@ impl TrangLongTieng {
             let mut ds: Vec<(String, usize, usize)> =
                 dem.into_iter().map(|(n, (t, v))| (n, t, v)).collect();
             ds.sort_by_key(|(n, t, v)| (std::cmp::Reverse(*v), std::cmp::Reverse(*t), n.clone()));
+            let so_co_vi = ds.iter().filter(|(_, _, v)| *v > 0).count();
+            ui.horizontal_wrapped(|ui| {
+                if !ds.is_empty() {
+                    let nhan_mo = if so_co_vi > 0 {
+                        format!(
+                            "Mở bảng nhân vật cỡ lớn ({so_co_vi} có câu Việt / {} người)...",
+                            ds.len()
+                        )
+                    } else {
+                        format!("Mở bảng nhân vật cỡ lớn ({} người)...", ds.len())
+                    };
+                    if ui
+                        .button(RichText::new(nhan_mo).strong())
+                        .on_hover_text("Mở cửa sổ lớn riêng để xem, tìm kiếm và gán giọng cho từng nhân vật")
+                        .clicked()
+                    {
+                        self.mo_bang_nguoi = true;
+                    }
+                }
+            });
             if ds.is_empty() {
                 ui.label(RichText::new("Chưa có người nói nào — bấm Quét file âm thanh trước.").weak());
             }
             let mut doi = false;
-            egui::ScrollArea::vertical()
-                .max_height(240.0)
-                .show(ui, |ui| {
-                    for (ng, tong_c, vi_c) in ds.iter().take(80) {
-                        ui.horizontal(|ui| {
-                            let nhan = if *vi_c > 0 {
-                                format!("{ng} ({vi_c}/{tong_c} câu)")
-                            } else {
-                                format!("{ng} ({tong_c} file)")
-                            };
-                            ui.label(nhan);
-                            if let Some(f) = self.gan.get(ng) {
-                                if ui.small_button("▶").on_hover_text("Nghe giọng đang gán").clicked() {
-                                    crate::giong_doc::phat_wav(&clone_giong::kho_giong().join(f));
+            if !ds.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("lt_ds_nhanh")
+                    .min_scrolled_height(180.0)
+                    .max_height(240.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (ng, tong_c, vi_c) in ds.iter().take(80) {
+                            ui.horizontal(|ui| {
+                                let nhan = if *vi_c > 0 {
+                                    format!("{ng} ({vi_c}/{tong_c} câu)")
+                                } else {
+                                    format!("{ng} ({tong_c} file)")
+                                };
+                                ui.label(nhan);
+                                if let Some(f) = self.gan.get(ng) {
+                                    if ui.small_button("▶").on_hover_text("Nghe giọng đang gán").clicked() {
+                                        crate::giong_doc::phat_wav(&clone_giong::kho_giong().join(f));
+                                    }
                                 }
+                                let hien = self
+                                    .gan
+                                    .get(ng)
+                                    .map(|s| s.trim_end_matches(".wav").to_string())
+                                    .unwrap_or_else(|| "nhái giọng gốc".into());
+                                if ui
+                                    .button(format!("Gán giọng: {hien}"))
+                                    .on_hover_text("Mở bảng chọn giọng cỡ lớn (3 cột)")
+                                    .clicked()
+                                {
+                                    self.kho = clone_giong::liet_ke();
+                                    self.nguoi_dang_chon = Some(ng.clone());
+                                    self.bang_giong.mo_bang(
+                                        format!("Chọn giọng cho {ng}"),
+                                        self.gan.get(ng).cloned(),
+                                        true,
+                                    );
+                                }
+                            });
+                        }
+                    });
+            }
+
+            if self.mo_bang_nguoi {
+                let mut mo = self.mo_bang_nguoi;
+                let mut dong = false;
+                egui::Window::new(format!("Giọng từng nhân vật – {}", g.ten))
+                    .id(egui::Id::new("lt_bang_nhan_vat_lon"))
+                    .open(&mut mo)
+                    .collapsible(false)
+                    .resizable(true)
+                    .default_size([960.0, 620.0])
+                    .min_width(680.0)
+                    .min_height(420.0)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ui.ctx(), |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Tìm nhân vật:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.tim_nguoi)
+                                    .desired_width(240.0)
+                                    .hint_text("gõ tên nhân vật..."),
+                            );
+                            if !self.tim_nguoi.is_empty() && ui.small_button("✕").clicked() {
+                                self.tim_nguoi.clear();
                             }
-                            let hien = self
-                                .gan
-                                .get(ng)
-                                .map(|s| s.trim_end_matches(".wav").to_string())
-                                .unwrap_or_else(|| "nhái giọng gốc".into());
-                            if ui
-                                .button(format!("Gán giọng: {hien}"))
-                                .on_hover_text("Mở bảng chọn giọng cỡ lớn (3 cột)")
-                                .clicked()
-                            {
-                                self.kho = clone_giong::liet_ke();
-                                self.nguoi_dang_chon = Some(ng.clone());
-                                self.bang_giong.mo_bang(
-                                    format!("Chọn giọng cho {ng}"),
-                                    self.gan.get(ng).cloned(),
-                                    true,
+                            ui.separator();
+                            if so_co_vi > 0 {
+                                ui.selectable_value(
+                                    &mut self.loc_nguoi,
+                                    0,
+                                    format!("Có câu Việt ({so_co_vi})"),
                                 );
                             }
+                            ui.selectable_value(
+                                &mut self.loc_nguoi,
+                                1,
+                                format!("Tất cả ({})", ds.len()),
+                            );
+                            ui.selectable_value(&mut self.loc_nguoi, 2, "Chưa gán giọng");
                         });
-                    }
-                });
+
+                        let tu_khoa = self.tim_nguoi.trim().to_lowercase();
+                        let loc: Vec<&(String, usize, usize)> = ds
+                            .iter()
+                            .filter(|(ng, _, vi_c)| {
+                                if !tu_khoa.is_empty() && !ng.to_lowercase().contains(&tu_khoa) {
+                                    return false;
+                                }
+                                match self.loc_nguoi {
+                                    0 if so_co_vi > 0 => *vi_c > 0,
+                                    2 => !self.gan.contains_key(ng),
+                                    _ => true,
+                                }
+                            })
+                            .collect();
+
+                        ui.label(
+                            RichText::new(format!(
+                                "Hiển thị {}/{} nhân vật — bấm ▶ để nghe giọng đang gán, bấm \"Gán giọng\" để mở bảng chọn 3 cột.",
+                                loc.len(),
+                                ds.len()
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                        ui.separator();
+
+                        let chieu_cao = (ui.available_height() - 44.0).max(240.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("lt_ds_lon_scroll")
+                            .max_height(chieu_cao)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                if loc.is_empty() {
+                                    ui.label(RichText::new("Không có nhân vật nào phù hợp bộ lọc.").weak());
+                                    return;
+                                }
+                                egui::Grid::new("lt_ds_lon_grid")
+                                    .num_columns(3)
+                                    .striped(true)
+                                    .spacing([12.0, 6.0])
+                                    .show(ui, |ui| {
+                                        for (ng, tong_c, vi_c) in loc {
+                                            let nhan = if *vi_c > 0 {
+                                                format!("{ng} ({vi_c}/{tong_c} câu)")
+                                            } else {
+                                                format!("{ng} ({tong_c} file)")
+                                            };
+                                            ui.label(nhan);
+                                            if let Some(f) = self.gan.get(ng) {
+                                                if ui
+                                                    .small_button("▶")
+                                                    .on_hover_text("Nghe giọng đang gán")
+                                                    .clicked()
+                                                {
+                                                    crate::giong_doc::phat_wav(
+                                                        &clone_giong::kho_giong().join(f),
+                                                    );
+                                                }
+                                            } else {
+                                                ui.label("");
+                                            }
+                                            let hien = self
+                                                .gan
+                                                .get(ng)
+                                                .map(|s| s.trim_end_matches(".wav").to_string())
+                                                .unwrap_or_else(|| "nhái giọng gốc".into());
+                                            if ui
+                                                .button(format!("Gán giọng: {hien}"))
+                                                .on_hover_text("Mở bảng chọn giọng cỡ lớn (3 cột)")
+                                                .clicked()
+                                            {
+                                                self.kho = clone_giong::liet_ke();
+                                                self.nguoi_dang_chon = Some(ng.clone());
+                                                self.bang_giong.mo_bang(
+                                                    format!("Chọn giọng cho {ng}"),
+                                                    self.gan.get(ng).cloned(),
+                                                    true,
+                                                );
+                                            }
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+
+                        ui.separator();
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Đóng").clicked() {
+                                dong = true;
+                            }
+                        });
+                    });
+                self.mo_bang_nguoi = mo && !dong;
+            }
+
             match self.bang_giong.ve(ui.ctx(), &self.kho) {
                 crate::chon_giong::KetQuaChon::Chon(f) => {
                     if let Some(ng) = self.nguoi_dang_chon.clone() {
