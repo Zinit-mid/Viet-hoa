@@ -666,6 +666,191 @@ pub fn ghep_chu_unreal(
         }
     }
 
+    // Bước 2b: quét các asset hội thoại (EventTree / Dialog / DialogueWave / DataTable) trong .pak
+    // để nối SoundWave được import trong .uasset với GUID Game.locres trong .uexp
+    let chua_khop_stems: std::collections::HashSet<String> = clips
+        .iter()
+        .filter(|c| c.en.is_none())
+        .map(|c| stem(&c.rel))
+        .collect();
+    if !khoa_guid.is_empty() && !chua_khop_stems.is_empty() && !dung.load(Ordering::Relaxed) {
+        if let Some(paks) = super::unreal::nhan_dang(game) {
+            let khoa_chu = super::unreal::doc_khoa_aes_luu(game);
+            let khoa_aes = super::unreal_pak::doc_khoa_aes(&khoa_chu).ok().flatten();
+            let mut khop_dialog: HashMap<String, String> = HashMap::new();
+            let bo_qua_duong = [
+                "/textures/",
+                "/texture/",
+                "/materials/",
+                "/material/",
+                "/meshes/",
+                "/mesh/",
+                "/animations/",
+                "/anim/",
+                "/vfx/",
+                "/fx/",
+                "/particles/",
+                "/sfx/",
+                "/music/",
+                "/ui/icons/",
+                "/icons/",
+            ];
+            let uu_tien_duong = [
+                "dialog",
+                "eventtree",
+                "et_",
+                "/et/",
+                "quest",
+                "conversation",
+                "talk",
+                "narrative",
+                "story",
+                "subtitle",
+                "speech",
+                "vo_",
+                "voice",
+                "datatable",
+                "dt_",
+            ];
+            for (pi, pak_path) in paks.iter().enumerate() {
+                if dung.load(Ordering::Relaxed) {
+                    break;
+                }
+                let Ok(pak) = super::unreal_pak::Pak::mo_voi_khoa(pak_path, khoa_aes) else {
+                    continue;
+                };
+                let mut uexp_idx: HashMap<String, usize> = HashMap::new();
+                let mut ung_vien_uu_tien: Vec<(usize, usize)> = Vec::new();
+                let mut ung_vien_phu: Vec<(usize, usize)> = Vec::new();
+                for (i, m) in pak.tep.iter().enumerate() {
+                    let d = pak
+                        .day_du(m)
+                        .replace('\\', "/")
+                        .trim_start_matches("../")
+                        .trim_start_matches('/')
+                        .to_lowercase();
+                    if let Some(goc) = d.strip_suffix(".uexp") {
+                        uexp_idx.insert(goc.to_string(), i);
+                    }
+                }
+                for (i, m) in pak.tep.iter().enumerate() {
+                    let d = pak
+                        .day_du(m)
+                        .replace('\\', "/")
+                        .trim_start_matches("../")
+                        .trim_start_matches('/')
+                        .to_lowercase();
+                    let Some(goc) = d.strip_suffix(".uasset") else {
+                        continue;
+                    };
+                    let Some(&ui) = uexp_idx.get(goc) else {
+                        continue;
+                    };
+                    // Bỏ qua chính các file SoundWave và các thư mục đồ họa/hiệu ứng
+                    let st = stem(&d);
+                    if chua_khop_stems.contains(&st)
+                        || bo_qua_duong.iter().any(|k| d.contains(k))
+                    {
+                        continue;
+                    }
+                    if uu_tien_duong.iter().any(|k| d.contains(k)) {
+                        ung_vien_uu_tien.push((i, ui));
+                    } else {
+                        ung_vien_phu.push((i, ui));
+                    }
+                }
+
+                let tong_uu = ung_vien_uu_tien.len();
+                let mut da_doc = 0usize;
+                for &(ai, ui) in &ung_vien_uu_tien {
+                    if dung.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    da_doc += 1;
+                    if da_doc % 100 == 0 || da_doc == 1 {
+                        bao(&format!(
+                            "Đang dò hội thoại EventTree/Dialog gói {}/{} ({da_doc}/{tong_uu}, khớp {})...",
+                            pi + 1,
+                            paks.len(),
+                            khop_dialog.len()
+                        ));
+                    }
+                    let Ok(ua) = pak.doc(&pak.tep[ai]) else {
+                        continue;
+                    };
+                    if viet_hoa_core::unreal_dialogue::tim_import_am_thanh(&ua, &chua_khop_stems)
+                        .is_empty()
+                    {
+                        continue;
+                    }
+                    let Ok(uexp) = pak.doc(&pak.tep[ui]) else {
+                        continue;
+                    };
+                    for (st, en) in viet_hoa_core::unreal_dialogue::khop_uasset_uexp(
+                        &ua,
+                        &uexp,
+                        &chua_khop_stems,
+                        &khoa_guid,
+                    ) {
+                        khop_dialog.entry(st).or_insert(en);
+                    }
+                }
+
+                // Nếu nhóm ưu tiên chưa khớp được gì, quét thêm nhóm phụ (tối đa 6000 asset)
+                if khop_dialog.is_empty() && !ung_vien_phu.is_empty() && !dung.load(Ordering::Relaxed)
+                {
+                    let gioi_han = ung_vien_phu.len().min(6000);
+                    for (k, &(ai, ui)) in ung_vien_phu.iter().take(gioi_han).enumerate() {
+                        if dung.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        if k % 250 == 0 {
+                            bao(&format!(
+                                "Đang dò mở rộng asset gói {}/{} ({}/{gioi_han}, khớp {})...",
+                                pi + 1,
+                                paks.len(),
+                                k + 1,
+                                khop_dialog.len()
+                            ));
+                        }
+                        let Ok(ua) = pak.doc(&pak.tep[ai]) else {
+                            continue;
+                        };
+                        if viet_hoa_core::unreal_dialogue::tim_import_am_thanh(
+                            &ua,
+                            &chua_khop_stems,
+                        )
+                        .is_empty()
+                        {
+                            continue;
+                        }
+                        let Ok(uexp) = pak.doc(&pak.tep[ui]) else {
+                            continue;
+                        };
+                        for (st, en) in viet_hoa_core::unreal_dialogue::khop_uasset_uexp(
+                            &ua,
+                            &uexp,
+                            &chua_khop_stems,
+                            &khoa_guid,
+                        ) {
+                            khop_dialog.entry(st).or_insert(en);
+                        }
+                    }
+                }
+            }
+
+            if !khop_dialog.is_empty() {
+                for c in clips.iter_mut() {
+                    if c.en.is_none() {
+                        if let Some(en) = khop_dialog.get(&stem(&c.rel)) {
+                            c.en = Some(en.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Bước 3: tra bản dịch đã có trong UnrealPak.viec, dịch offline câu còn thiếu
     let mut thieu_set = std::collections::BTreeSet::new();
     for c in clips.iter_mut() {

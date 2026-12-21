@@ -2,5 +2,6 @@
 
 pub mod chia_giong;
 pub mod godot_pck;
+pub mod unreal_dialogue;
 pub mod unreal_pak;
 pub mod unreal_soundwave;

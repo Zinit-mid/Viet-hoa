@@ -373,15 +373,28 @@ impl TrangLongTieng {
                     });
                 }
                 if ui.add_enabled(!ban && so_clip > 0, egui::Button::new("Xuất bảng ghép (CSV)")).clicked() {
-                    let p = duong_dan::desktop().join(format!("{}_long_tieng.csv", lt::thu_muc_lv(std::path::Path::new(""), &g.ten).file_name().unwrap().to_string_lossy()));
-                    let r = lt::xuat_csv(&self.tt.lock().unwrap().clips, &p);
-                    self.tt.lock().unwrap().thong_bao = match r {
-                        Ok(n) => {
-                            duong_dan::mo_explorer(&p);
-                            format!("Đã xuất {n} dòng ra {}. Sửa cột nguoi / tieng_anh / tieng_viet rồi bấm Nạp.", p.display())
-                        }
-                        Err(e) => format!("Lỗi: {e}"),
-                    };
+                    let ten_csv = format!(
+                        "{}_long_tieng.csv",
+                        lt::thu_muc_lv(std::path::Path::new(""), &g.ten)
+                            .file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                    );
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("CSV", &["csv"])
+                        .set_directory(duong_dan::desktop())
+                        .set_file_name(&ten_csv)
+                        .save_file()
+                    {
+                        let r = lt::xuat_csv(&self.tt.lock().unwrap().clips, &p);
+                        self.tt.lock().unwrap().thong_bao = match r {
+                            Ok(n) => {
+                                duong_dan::mo_explorer(&p);
+                                format!("Đã xuất {n} dòng ra {}. Sửa cột nguoi / tieng_anh / tieng_viet rồi bấm Nạp.", p.display())
+                            }
+                            Err(e) => format!("Lỗi: {e}"),
+                        };
+                    }
                 }
                 if ui.add_enabled(!ban && so_clip > 0, egui::Button::new("Nạp bảng ghép (CSV)")).clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).pick_file() {
