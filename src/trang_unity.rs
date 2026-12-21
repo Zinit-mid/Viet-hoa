@@ -48,6 +48,10 @@ pub struct TrangUnity {
     gioi_han: f64,
     hoi_go: bool,
     ds_cu: Option<Vec<PathBuf>>,
+    /// Danh sách game Unity tự tìm trên máy: (tên hiển thị, thư mục gốc chứa exe + *_Data)
+    ds_tu_tim: Option<Vec<(String, PathBuf)>>,
+    dang_tim: Arc<Mutex<Option<Vec<(String, PathBuf)>>>>,
+    da_goi_tim: bool,
     /// (tổng câu đã thu, đã dịch, lúc đếm)
     tk: Option<(usize, usize, Instant)>,
 }
@@ -64,9 +68,61 @@ impl Default for TrangUnity {
             gioi_han: 1.0,
             hoi_go: false,
             ds_cu: None,
+            ds_tu_tim: None,
+            dang_tim: Arc::new(Mutex::new(None)),
+            da_goi_tim: false,
             tk: None,
         }
     }
+}
+
+/// Dò đúng thư mục chứa `<tên>.exe` + `<tên>_Data` từ thư mục gốc `p` (tự đi sâu tối đa 2 cấp).
+fn tim_thu_muc_unity(p: &Path, sau: usize) -> Option<PathBuf> {
+    if u::nhan_dien(p).is_ok() {
+        return Some(p.to_path_buf());
+    }
+    if sau >= 2 {
+        return None;
+    }
+    for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+        let d = e.path();
+        if !d.is_dir() {
+            continue;
+        }
+        let ten = e.file_name().to_string_lossy().to_lowercase();
+        if ten.ends_with("_data")
+            || matches!(
+                ten.as_str(),
+                "bepinex" | "monobleedingedge" | "mono" | "il2cpp_data" | "_viet_hoa_goc"
+            )
+        {
+            continue;
+        }
+        if let Some(thay) = tim_thu_muc_unity(&d, sau + 1) {
+            return Some(thay);
+        }
+    }
+    None
+}
+
+/// Quét toàn bộ game trên máy và lọc ra các game Unity (tự dò đúng thư mục exe + *_Data).
+fn quet_game_unity() -> Vec<(String, PathBuf)> {
+    let mut ra = Vec::new();
+    let mut da_co: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for g in crate::viet_hoa::tim_game::tim_tat_ca() {
+        if let Some(dir) = tim_thu_muc_unity(&g.thu_muc, 0) {
+            let khoa = dir
+                .to_string_lossy()
+                .replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_lowercase();
+            if da_co.insert(khoa) {
+                ra.push((g.ten, dir));
+            }
+        }
+    }
+    ra.sort_by_key(|(t, _)| t.to_lowercase());
+    ra
 }
 
 fn file_ds() -> PathBuf {
@@ -115,15 +171,16 @@ impl TrangUnity {
         self.game = None;
         self.tk = None;
         self.hoi_go = false;
-        self.thu_muc = Some(p.clone());
-        match u::nhan_dien(&p) {
+        let dich = tim_thu_muc_unity(&p, 0).unwrap_or(p);
+        self.thu_muc = Some(dich.clone());
+        match u::nhan_dien(&dich) {
             Ok(g) => {
                 self.loi_nhan_dien = None;
                 self.tc = u::doc_tuy_chon(&g.thu_muc);
                 self.game = Some(Arc::new(Mutex::new(ViecUnity::moi(g))));
                 let mut ds = doc_ds();
-                ds.retain(|x| x != &p);
-                ds.insert(0, p);
+                ds.retain(|x| x != &dich);
+                ds.insert(0, dich);
                 ds.truncate(12);
                 if let Ok(b) = serde_json::to_vec_pretty(&ds) {
                     let _ = duong_dan::ghi_file(&file_ds(), &b);
@@ -177,6 +234,18 @@ impl TrangUnity {
         if self.ds_cu.is_none() {
             self.ds_cu = Some(doc_ds());
         }
+        if let Some(ds) = self.dang_tim.lock().unwrap().take() {
+            self.ds_tu_tim = Some(ds);
+        }
+        if !self.da_goi_tim {
+            self.da_goi_tim = true;
+            let o = self.dang_tim.clone();
+            let c = ui.ctx().clone();
+            std::thread::spawn(move || {
+                *o.lock().unwrap() = Some(quet_game_unity());
+                c.request_repaint();
+            });
+        }
         if std::mem::take(&mut self.tt.lock().unwrap().nap_lai) {
             // nhận diện lại (trạng thái BepInEx / XUnity đổi sau khi cài / gỡ), giữ máy dịch tại chỗ
             if let Some(p) = self.thu_muc.clone() {
@@ -197,9 +266,63 @@ impl TrangUnity {
             ui.label("Việt hóa game làm bằng Unity qua BepInEx + XUnity.AutoTranslator: không sửa file dữ liệu của game, chỉ thêm bộ nạp mod vào thư mục game (có sao lưu, Gỡ là trả lại như cũ).");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
+                ui.label("Game Unity trên máy:");
+                match &self.ds_tu_tim {
+                    None => {
+                        ui.label(RichText::new("Đang quét game Unity...").weak());
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                    Some(ds) => {
+                        let ds = ds.clone();
+                        let hien = self
+                            .thu_muc
+                            .as_ref()
+                            .and_then(|tm| ds.iter().find(|(_, p)| p == tm).map(|(t, _)| t.clone()))
+                            .unwrap_or_else(|| {
+                                if ds.is_empty() {
+                                    "không thấy game Unity tự động".into()
+                                } else {
+                                    format!("chọn game ({} game tìm thấy)...", ds.len())
+                                }
+                            });
+                        ui.add_enabled_ui(!ban && !ds.is_empty(), |ui| {
+                            egui::ComboBox::from_id_salt("unity_tu_tim")
+                                .selected_text(hien)
+                                .width(340.0)
+                                .show_ui(ui, |ui| {
+                                    for (ten, dir) in &ds {
+                                        let chon = self.thu_muc.as_ref() == Some(dir);
+                                        if ui
+                                            .selectable_label(chon, ten)
+                                            .on_hover_text(dir.display().to_string())
+                                            .clicked()
+                                        {
+                                            self.mo(dir.clone());
+                                        }
+                                    }
+                                });
+                        });
+                    }
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Quét lại"))
+                    .on_hover_text("Tìm lại các game Unity cài trên máy (Steam, Epic, Xbox, thư mục đã thêm)")
+                    .clicked()
+                {
+                    self.ds_tu_tim = None;
+                    let o = self.dang_tim.clone();
+                    let c = ctx.clone();
+                    std::thread::spawn(move || {
+                        *o.lock().unwrap() = Some(quet_game_unity());
+                        c.request_repaint();
+                    });
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(!ban, egui::Button::new("Chọn thư mục game..."))
-                    .on_hover_text("Thư mục chứa file .exe của game (cạnh thư mục <tên>_Data)")
+                    .on_hover_text("Chọn thư mục game Unity (app tự dò thư mục con chứa file .exe và *_Data)")
                     .clicked()
                 {
                     if let Some(p) = rfd::FileDialog::new().pick_folder() {
