@@ -53,6 +53,8 @@ pub struct TrangLongTieng {
     kho: Vec<String>,
     kho_so: usize,
     them: crate::them_giong::ThemGiong,
+    bang_giong: crate::chon_giong::BangChonGiong,
+    nguoi_dang_chon: Option<String>,
     am_db: f64,
 }
 
@@ -70,6 +72,8 @@ impl Default for TrangLongTieng {
             kho: clone_giong::liet_ke(),
             kho_so: 0,
             them: Default::default(),
+            bang_giong: Default::default(),
+            nguoi_dang_chon: None,
             am_db: crate::am_luong::doc(crate::am_luong::Loai::Game),
         }
     }
@@ -419,9 +423,9 @@ impl TrangLongTieng {
             }
             let mut doi = false;
             egui::ScrollArea::vertical()
-                .max_height(200.0)
+                .max_height(240.0)
                 .show(ui, |ui| {
-                    for (ng, tong_c, vi_c) in ds.iter().take(60) {
+                    for (ng, tong_c, vi_c) in ds.iter().take(80) {
                         ui.horizontal(|ui| {
                             let nhan = if *vi_c > 0 {
                                 format!("{ng} ({vi_c}/{tong_c} câu)")
@@ -429,37 +433,50 @@ impl TrangLongTieng {
                                 format!("{ng} ({tong_c} file)")
                             };
                             ui.label(nhan);
+                            if let Some(f) = self.gan.get(ng) {
+                                if ui.small_button("▶").on_hover_text("Nghe giọng đang gán").clicked() {
+                                    crate::giong_doc::phat_wav(&clone_giong::kho_giong().join(f));
+                                }
+                            }
                             let hien = self
                                 .gan
                                 .get(ng)
-                                .cloned()
+                                .map(|s| s.trim_end_matches(".wav").to_string())
                                 .unwrap_or_else(|| "nhái giọng gốc".into());
-                            egui::ComboBox::from_id_salt(format!("lt_g_{ng}"))
-                                .selected_text(hien)
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(
-                                            !self.gan.contains_key(ng),
-                                            "nhái giọng gốc",
-                                        )
-                                        .clicked()
-                                    {
-                                        self.gan.remove(ng);
-                                        doi = true;
-                                    }
-                                    for f in &self.kho {
-                                        if ui
-                                            .selectable_label(self.gan.get(ng) == Some(f), f)
-                                            .clicked()
-                                        {
-                                            self.gan.insert(ng.clone(), f.clone());
-                                            doi = true;
-                                        }
-                                    }
-                                });
+                            if ui
+                                .button(format!("Gán giọng: {hien}"))
+                                .on_hover_text("Mở bảng chọn giọng cỡ lớn (3 cột)")
+                                .clicked()
+                            {
+                                self.kho = clone_giong::liet_ke();
+                                self.nguoi_dang_chon = Some(ng.clone());
+                                self.bang_giong.mo_bang(
+                                    format!("Chọn giọng cho {ng}"),
+                                    self.gan.get(ng).cloned(),
+                                    true,
+                                );
+                            }
                         });
                     }
                 });
+            match self.bang_giong.ve(ui.ctx(), &self.kho) {
+                crate::chon_giong::KetQuaChon::Chon(f) => {
+                    if let Some(ng) = self.nguoi_dang_chon.clone() {
+                        self.gan.insert(ng, f);
+                        doi = true;
+                    }
+                }
+                crate::chon_giong::KetQuaChon::NhaiGoc => {
+                    if let Some(ng) = self.nguoi_dang_chon.clone() {
+                        self.gan.remove(&ng);
+                        doi = true;
+                    }
+                }
+                crate::chon_giong::KetQuaChon::LamMoiKho => {
+                    self.kho = clone_giong::liet_ke();
+                }
+                crate::chon_giong::KetQuaChon::Khong => {}
+            }
             if doi {
                 let _ = std::fs::create_dir_all(&lv);
                 let _ = std::fs::write(
@@ -467,7 +484,7 @@ impl TrangLongTieng {
                     serde_json::to_vec(&self.gan).unwrap_or_default(),
                 );
             }
-            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Bấm \"Tự chia giọng theo giới tính & độ tuổi\" để tự gán, hoặc chỉnh tay từng người.").small().weak());
+            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Bấm \"Tự chia giọng theo giới tính & độ tuổi\" để tự gán, hoặc bấm \"Gán giọng\" ở từng người để mở bảng chọn 3 cột.").small().weak());
         });
 
         the(ui, "4. LỒNG TIẾNG VÀ CÀI", |ui| {

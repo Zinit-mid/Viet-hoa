@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "viet_hoa"
-version = "0.6.55"
+version = "0.6.56"
 dependencies = [
  "anyhow",
  "csv",

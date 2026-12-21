@@ -7,6 +7,7 @@ mod bo_chu_viet;
 mod cap_nhat;
 mod cau_hinh;
 mod che_mau;
+mod chon_giong;
 mod chup;
 mod dich;
 mod dich_man_hinh;

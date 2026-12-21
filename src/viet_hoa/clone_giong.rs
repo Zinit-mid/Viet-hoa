@@ -407,6 +407,204 @@ pub fn nguoi_da_co(phan: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Đích lưu gán giọng cho một game/phần trong trang Clone giọng & Thêm giọng mẫu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DichGan {
+    /// Ghi vào `phan_bo.json` theo khóa ("A", "B", "TR2013").
+    PhanBo(String),
+    /// Ghi vào `<thu_muc_lv>/gan.json` của game dùng Lồng tiếng game chung.
+    ThuMucLv(PathBuf),
+}
+
+/// Một mục game/phần xuất hiện trong danh sách "Game / phần".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MucGan {
+    pub ten: String,
+    pub dich: DichGan,
+}
+
+fn co_thu_muc_khac_rong(p: &Path) -> bool {
+    p.is_dir() && std::fs::read_dir(p).is_ok_and(|mut it| it.next().is_some())
+}
+
+fn game_da_viet_hoa(thu_muc_game: &Path) -> bool {
+    if co_thu_muc_khac_rong(&super::do_file::thu_muc_viec(thu_muc_game)) {
+        return true;
+    }
+    let ten = super::rpg_maker::ten_thu_muc(thu_muc_game);
+    let goc = duong_dan::viet_hoa_game();
+    ["unreal_", "rpgmaker_", "renpy_", "godot_", "unity_"]
+        .iter()
+        .any(|p| co_thu_muc_khac_rong(&goc.join(format!("{p}{ten}"))))
+}
+
+fn chuan_hoa_duong_dan(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// Danh sách game/phần có thể gán giọng:
+/// - 3 mục sẵn có (Crimson Desert A/B, Tomb Raider 2013)
+/// - Mọi game trên máy đã xuất/quét file giọng nói (`clips.json` / `gan.json`) hoặc đã Việt hóa
+/// - Mọi thư mục game trong `<ổ>:\DichGame_LongTieng\Chung\*` đã có `clips.json` hoặc `gan.json`
+pub fn danh_sach_muc_gan() -> Vec<MucGan> {
+    let mut ds = vec![
+        MucGan {
+            ten: "Crimson Desert – nhân vật có tên (A)".into(),
+            dich: DichGan::PhanBo("A".into()),
+        },
+        MucGan {
+            ten: "Crimson Desert – dân thường (B)".into(),
+            dich: DichGan::PhanBo("B".into()),
+        },
+        MucGan {
+            ten: "Tomb Raider (2013)".into(),
+            dich: DichGan::PhanBo("TR2013".into()),
+        },
+    ];
+
+    let mut da_them: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut dong_them: Vec<MucGan> = Vec::new();
+
+    for g in super::tim_game::tim_tat_ca() {
+        let lv = super::long_tieng_chung::thu_muc_lv(
+            &super::tomb_raider::thu_muc_lam_viec(&g.thu_muc),
+            &g.ten,
+        );
+        let co_giong = lv.join("clips.json").is_file() || lv.join("gan.json").is_file();
+        let co_vh = game_da_viet_hoa(&g.thu_muc);
+        if !co_giong && !co_vh {
+            continue;
+        }
+        let khoa = chuan_hoa_duong_dan(&lv);
+        if da_them.insert(khoa) {
+            let nhan = match (co_giong, co_vh) {
+                (true, true) => format!("{} (đã quét giọng · Việt hóa)", g.ten),
+                (true, false) => format!("{} (đã quét giọng)", g.ten),
+                (false, true) => format!("{} (đã Việt hóa)", g.ten),
+                (false, false) => g.ten.clone(),
+            };
+            dong_them.push(MucGan {
+                ten: nhan,
+                dich: DichGan::ThuMucLv(lv),
+            });
+        }
+    }
+
+    // Quét thêm các thư mục đã xuất giọng trong Chung (kể cả khi game không còn nằm ở vị trí tự tìm)
+    let mut goc_chung: Vec<PathBuf> = Vec::new();
+    if let Some(cha) = kho_giong().parent() {
+        goc_chung.push(cha.join("Chung"));
+    }
+    goc_chung.push(duong_dan::du_lieu().join("Chung"));
+    for o in "GFEDCHIJK".chars() {
+        goc_chung.push(PathBuf::from(format!(r"{o}:\DichGame_LongTieng\Chung")));
+    }
+    let mut goc_da_quet: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for goc in goc_chung {
+        if !goc_da_quet.insert(chuan_hoa_duong_dan(&goc)) || !goc.is_dir() {
+            continue;
+        }
+        for e in std::fs::read_dir(&goc).into_iter().flatten().flatten() {
+            let p = e.path();
+            if !p.is_dir() {
+                continue;
+            }
+            if !p.join("clips.json").is_file() && !p.join("gan.json").is_file() {
+                continue;
+            }
+            if da_them.insert(chuan_hoa_duong_dan(&p)) {
+                let ten = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().replace('_', " "))
+                    .unwrap_or_else(|| "Game".into());
+                dong_them.push(MucGan {
+                    ten: format!("{} (đã quét giọng)", ten.trim()),
+                    dich: DichGan::ThuMucLv(p),
+                });
+            }
+        }
+    }
+
+    dong_them.sort_by_key(|m| m.ten.to_lowercase());
+    ds.extend(dong_them);
+    ds
+}
+
+/// Danh sách người nói đã có của một `DichGan` (dùng cho gợi ý chọn người nói).
+pub fn nguoi_da_co_muc(dich: &DichGan) -> Vec<String> {
+    match dich {
+        DichGan::PhanBo(k) => nguoi_da_co(k),
+        DichGan::ThuMucLv(lv) => {
+            let mut tap: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+            if let Ok(b) = std::fs::read(lv.join("clips.json")) {
+                if let Ok(clips) = serde_json::from_slice::<Vec<super::long_tieng_chung::Clip>>(&b) {
+                    for c in clips {
+                        if !c.nguoi.trim().is_empty() {
+                            tap.insert(c.nguoi);
+                        }
+                    }
+                }
+            }
+            if let Ok(b) = std::fs::read(lv.join("gan.json")) {
+                if let Ok(m) = serde_json::from_slice::<BTreeMap<String, String>>(&b) {
+                    for k in m.into_keys() {
+                        if !k.trim().is_empty() {
+                            tap.insert(k);
+                        }
+                    }
+                }
+            }
+            tap.into_iter().collect()
+        }
+    }
+}
+
+/// Đọc bảng gán hiện tại (người nói → file giọng) của một `DichGan`.
+pub fn doc_gan_muc(dich: &DichGan) -> BTreeMap<String, String> {
+    match dich {
+        DichGan::PhanBo(k) => doc_phan_bo()
+            .get(k)
+            .and_then(|v| v.as_object())
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(n, v)| v.as_str().map(|s| (n.clone(), s.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        DichGan::ThuMucLv(lv) => std::fs::read(lv.join("gan.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default(),
+    }
+}
+
+/// Gán giọng `file` cho `nguoi` ở `dich` (ghi vào `phan_bo.json` hoặc `<thu_muc_lv>/gan.json`).
+pub fn gan_muc(dich: &DichGan, nguoi: &str, file: &str) -> Result<()> {
+    match dich {
+        DichGan::PhanBo(k) => gan(k, nguoi, file),
+        DichGan::ThuMucLv(lv) => {
+            let nguoi = nguoi.trim();
+            if nguoi.is_empty() || file.is_empty() {
+                bail!("chưa chọn người nói hoặc giọng");
+            }
+            std::fs::create_dir_all(lv)?;
+            let tep = lv.join("gan.json");
+            let mut m: BTreeMap<String, String> = std::fs::read(&tep)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            m.insert(nguoi.to_string(), file.to_string());
+            let t = PathBuf::from(format!("{}.tam", tep.display()));
+            std::fs::write(&t, serde_json::to_vec_pretty(&m)?)?;
+            std::fs::rename(&t, &tep)?;
+            Ok(())
+        }
+    }
+}
+
 // ---------------- nhập nhiều giọng cùng lúc ----------------
 
 #[derive(Default, Debug)]

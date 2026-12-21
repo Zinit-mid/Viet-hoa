@@ -50,18 +50,33 @@ pub struct TrangCloneGiong {
     ten_luu: String,
     ghi_de: bool,
     phan: usize,
+    ds_muc: Vec<cg::MucGan>,
+    dang_tai_muc: Arc<Mutex<Option<Vec<cg::MucGan>>>>,
+    da_tai_muc: bool,
     nguoi: String,
     chon: Option<String>,
     kho: Vec<String>,
+    bang_giong: crate::chon_giong::BangChonGiong,
     c: Arc<Mutex<Chung>>,
     dung: Arc<AtomicBool>,
 }
 
-const PHAN: [(&str, &str); 3] = [
-    ("A", "Crimson Desert – nhân vật có tên (A)"),
-    ("B", "Crimson Desert – dân thường (B)"),
-    ("TR2013", "Tomb Raider (2013)"),
-];
+fn muc_mac_dinh() -> Vec<cg::MucGan> {
+    vec![
+        cg::MucGan {
+            ten: "Crimson Desert – nhân vật có tên (A)".into(),
+            dich: cg::DichGan::PhanBo("A".into()),
+        },
+        cg::MucGan {
+            ten: "Crimson Desert – dân thường (B)".into(),
+            dich: cg::DichGan::PhanBo("B".into()),
+        },
+        cg::MucGan {
+            ten: "Tomb Raider (2013)".into(),
+            dich: cg::DichGan::PhanBo("TR2013".into()),
+        },
+    ]
+}
 
 impl Default for TrangCloneGiong {
     fn default() -> Self {
@@ -76,9 +91,13 @@ impl Default for TrangCloneGiong {
             ten_luu: String::new(),
             ghi_de: false,
             phan: 0,
+            ds_muc: muc_mac_dinh(),
+            dang_tai_muc: Arc::new(Mutex::new(None)),
+            da_tai_muc: false,
             nguoi: String::new(),
             chon: None,
             kho: cg::liet_ke(),
+            bang_giong: Default::default(),
             c: Arc::new(Mutex::new(Chung::default())),
             dung: Arc::new(AtomicBool::new(false)),
         }
@@ -439,75 +458,107 @@ impl TrangCloneGiong {
             );
         });
 
+        if let Some(ds) = self.dang_tai_muc.lock().unwrap().take() {
+            let cu_dich = self.ds_muc.get(self.phan).map(|m| m.dich.clone());
+            self.ds_muc = ds;
+            self.phan = cu_dich
+                .and_then(|d| self.ds_muc.iter().position(|m| m.dich == d))
+                .unwrap_or(0);
+        }
+        if !self.da_tai_muc {
+            self.da_tai_muc = true;
+            let o = self.dang_tai_muc.clone();
+            std::thread::spawn(move || {
+                *o.lock().unwrap() = Some(cg::danh_sach_muc_gan());
+            });
+        }
+        if self.phan >= self.ds_muc.len() {
+            self.phan = 0;
+        }
+        let muc_hien_tai = self.ds_muc[self.phan].clone();
+
         the(ui, "4. GÁN GIỌNG CHO NHÂN VẬT", |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Game / phần:");
                 egui::ComboBox::from_id_salt("clone_phan")
-                    .selected_text(PHAN[self.phan].1)
+                    .selected_text(&muc_hien_tai.ten)
+                    .width(340.0)
                     .show_ui(ui, |ui| {
-                        for (i, (_, t)) in PHAN.iter().enumerate() {
-                            ui.selectable_value(&mut self.phan, i, *t);
+                        for (i, m) in self.ds_muc.iter().enumerate() {
+                            ui.selectable_value(&mut self.phan, i, &m.ten);
                         }
                     });
+                if ui
+                    .button("Làm mới game")
+                    .on_hover_text("Quét lại các game đã xuất giọng hoặc đã Việt hóa")
+                    .clicked()
+                {
+                    let o = self.dang_tai_muc.clone();
+                    std::thread::spawn(move || {
+                        *o.lock().unwrap() = Some(cg::danh_sach_muc_gan());
+                    });
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Người nói:");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.nguoi)
-                        .desired_width(200.0)
+                        .desired_width(220.0)
                         .hint_text("vd unique_kliff"),
                 );
+                let ds_nguoi = cg::nguoi_da_co_muc(&muc_hien_tai.dich);
                 egui::ComboBox::from_id_salt("clone_nguoi")
-                    .selected_text("chọn có sẵn")
+                    .selected_text(format!("chọn có sẵn ({})", ds_nguoi.len()))
                     .show_ui(ui, |ui| {
-                        for n in cg::nguoi_da_co(PHAN[self.phan].0) {
-                            if ui.selectable_label(false, &n).clicked() {
+                        for n in ds_nguoi {
+                            if ui.selectable_label(self.nguoi == n, &n).clicked() {
                                 self.nguoi = n;
                             }
                         }
                     });
             });
-            ui.label(
-                RichText::new("Giọng trong kho (bấm chọn, ▶ để nghe):")
-                    .small()
-                    .weak(),
-            );
-            egui::ScrollArea::vertical()
-                .max_height(180.0)
-                .show(ui, |ui| {
-                    for n in self.kho.clone() {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("▶").clicked() {
-                                giong_doc::phat_wav(&cg::kho_giong().join(&n));
-                            }
-                            if ui
-                                .selectable_label(self.chon.as_deref() == Some(&n), &n)
-                                .clicked()
-                            {
-                                self.chon = Some(n.clone());
-                            }
-                        });
-                    }
-                });
-            ui.horizontal(|ui| {
+            let giong_dang_gan = (!self.nguoi.trim().is_empty())
+                .then(|| cg::doc_gan_muc(&muc_hien_tai.dich).get(self.nguoi.trim()).cloned())
+                .flatten();
+            ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(
-                        self.chon.is_some() && !self.nguoi.trim().is_empty(),
-                        egui::Button::new(RichText::new("Gán giọng đã chọn").strong()),
-                    )
+                    .button(RichText::new(format!("Chọn & gán giọng từ kho ({} giọng)...", self.kho.len())).strong())
                     .clicked()
                 {
-                    let tb = match cg::gan(
-                        PHAN[self.phan].0,
-                        &self.nguoi,
-                        self.chon.as_deref().unwrap_or(""),
-                    ) {
-                        Ok(()) => format!(
-                            "Đã gán {} cho {} – lần lồng tiếng sau sẽ dùng giọng này.",
-                            self.chon.clone().unwrap_or_default(),
-                            self.nguoi.trim()
-                        ),
-                        Err(e) => format!("Lỗi: {e}"),
+                    self.kho = cg::liet_ke();
+                    let tieu_de = if self.nguoi.trim().is_empty() {
+                        format!("Chọn giọng trong kho – {}", muc_hien_tai.ten)
+                    } else {
+                        format!("Gán giọng cho {} – {}", self.nguoi.trim(), muc_hien_tai.ten)
                     };
-                    self.c.lock().unwrap().thong_bao = tb;
+                    let mac_dinh = self.chon.clone().or_else(|| giong_dang_gan.clone());
+                    self.bang_giong.mo_bang(tieu_de, mac_dinh, false);
+                }
+                if let Some(f) = &self.chon {
+                    if ui.small_button("▶").on_hover_text("Nghe giọng đang chọn").clicked() {
+                        giong_doc::phat_wav(&cg::kho_giong().join(f));
+                    }
+                    ui.label(RichText::new(format!("Đang chọn: {f}")).strong());
+                    if ui
+                        .add_enabled(
+                            !self.nguoi.trim().is_empty(),
+                            egui::Button::new("Gán giọng đã chọn"),
+                        )
+                        .clicked()
+                    {
+                        let tb = match cg::gan_muc(&muc_hien_tai.dich, &self.nguoi, f) {
+                            Ok(()) => format!(
+                                "Đã gán {f} cho {} ({}) – lần lồng tiếng sau sẽ dùng giọng này.",
+                                self.nguoi.trim(),
+                                muc_hien_tai.ten
+                            ),
+                            Err(e) => format!("Lỗi: {e}"),
+                        };
+                        self.c.lock().unwrap().thong_bao = tb;
+                    }
+                }
+                if let Some(cu) = &giong_dang_gan {
+                    ui.label(RichText::new(format!("(Hiện đang gán: {cu})")).small().weak());
                 }
                 if ui.button("Làm mới kho").clicked() {
                     self.kho = cg::liet_ke();
@@ -515,6 +566,29 @@ impl TrangCloneGiong {
             });
             ui.label(RichText::new("Gán xong, chạy lại Lồng tiếng của game: giọng mới thay giọng cũ của người đó (câu đã lồng bằng giọng cũ được làm lại). Bản cũ của phan_bo.json được sao lưu 1 lần (.truoc_gan_tay).").small().weak());
         });
+
+        match self.bang_giong.ve(ui.ctx(), &self.kho) {
+            crate::chon_giong::KetQuaChon::Chon(f) => {
+                self.chon = Some(f.clone());
+                let tb = if self.nguoi.trim().is_empty() {
+                    format!("Đã chọn giọng {f}. Nhập hoặc chọn Người nói rồi bấm Gán giọng đã chọn.")
+                } else {
+                    match cg::gan_muc(&muc_hien_tai.dich, &self.nguoi, &f) {
+                        Ok(()) => format!(
+                            "Đã gán {f} cho {} ({}) – lần lồng tiếng sau sẽ dùng giọng này.",
+                            self.nguoi.trim(),
+                            muc_hien_tai.ten
+                        ),
+                        Err(e) => format!("Lỗi: {e}"),
+                    }
+                };
+                self.c.lock().unwrap().thong_bao = tb;
+            }
+            crate::chon_giong::KetQuaChon::LamMoiKho => {
+                self.kho = cg::liet_ke();
+            }
+            crate::chon_giong::KetQuaChon::Khong | crate::chon_giong::KetQuaChon::NhaiGoc => {}
+        }
 
         if !tb.is_empty() {
             ui.label(if tb.starts_with("Lỗi") {

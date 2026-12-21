@@ -15,13 +15,6 @@ use crate::viet_hoa::clone_giong as cg;
 /// Tăng mỗi lần lưu được một giọng mới – các trang so sánh để nạp lại danh sách kho.
 pub static SO_LAN_LUU: AtomicUsize = AtomicUsize::new(0);
 
-const PHAN: [(&str, &str); 4] = [
-    ("", "không gán"),
-    ("A", "Crimson Desert – nhân vật có tên (A)"),
-    ("B", "Crimson Desert – dân thường (B)"),
-    ("TR2013", "Tomb Raider (2013)"),
-];
-
 #[derive(Default)]
 struct Tt {
     tb: String,
@@ -37,7 +30,10 @@ pub struct ThemGiong {
     den: f64,
     ten: String,
     ghi_de: bool,
+    /// 0 = không gán; >= 1 = ds_muc[phan - 1]
     phan: usize,
+    ds_muc: Vec<cg::MucGan>,
+    da_tai_muc: bool,
     nguoi: String,
     tt: Arc<Mutex<Tt>>,
 }
@@ -52,6 +48,8 @@ impl Default for ThemGiong {
             ten: String::new(),
             ghi_de: false,
             phan: 0,
+            ds_muc: Vec::new(),
+            da_tai_muc: false,
             nguoi: String::new(),
             tt: Arc::new(Mutex::new(Tt::default())),
         }
@@ -162,11 +160,24 @@ impl ThemGiong {
                 ui.add(egui::TextEdit::singleline(&mut self.ten).desired_width(220.0).hint_text("vd nam_tre_2"));
                 crate::kieu::cong_tac(ui, &mut self.ghi_de, "ghi đè nếu trùng tên");
             });
+            if !self.da_tai_muc {
+                self.da_tai_muc = true;
+                self.ds_muc = cg::danh_sach_muc_gan();
+            }
+            if self.phan > self.ds_muc.len() {
+                self.phan = 0;
+            }
+            let nhan_phan = if self.phan == 0 {
+                "không gán"
+            } else {
+                self.ds_muc[self.phan - 1].ten.as_str()
+            };
             ui.horizontal_wrapped(|ui| {
                 ui.label("Gán luôn cho nhân vật (tùy chọn):");
-                egui::ComboBox::from_id_salt("tg_phan").selected_text(PHAN[self.phan].1).show_ui(ui, |ui| {
-                    for (i, (_, t)) in PHAN.iter().enumerate() {
-                        ui.selectable_value(&mut self.phan, i, *t);
+                egui::ComboBox::from_id_salt("tg_phan").selected_text(nhan_phan).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.phan, 0, "không gán");
+                    for (i, m) in self.ds_muc.iter().enumerate() {
+                        ui.selectable_value(&mut self.phan, i + 1, &m.ten);
                     }
                 });
                 if self.phan > 0 {
@@ -182,9 +193,11 @@ impl ThemGiong {
                             let file = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
                             let mut s = format!("Đã lưu {file} vào kho giọng.");
                             if self.phan > 0 && !self.nguoi.trim().is_empty() {
-                                match cg::gan(PHAN[self.phan].0, &self.nguoi, &file) {
-                                    Ok(()) => s += &format!(" Đã gán cho {}.", self.nguoi.trim()),
-                                    Err(e) => s += &format!(" Lỗi gán: {e}"),
+                                if let Some(muc) = self.ds_muc.get(self.phan - 1) {
+                                    match cg::gan_muc(&muc.dich, &self.nguoi, &file) {
+                                        Ok(()) => s += &format!(" Đã gán cho {}.", self.nguoi.trim()),
+                                        Err(e) => s += &format!(" Lỗi gán: {e}"),
+                                    }
                                 }
                             }
                             s
