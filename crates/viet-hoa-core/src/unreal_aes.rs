@@ -173,8 +173,15 @@ fn do_da_dang_byte(w: &[u8; 32]) -> u32 {
     bits[0].count_ones() + bits[1].count_ones() + bits[2].count_ones() + bits[3].count_ones()
 }
 
-/// Lấy các vùng `(tên, offset, len)` của PE sections (`.rdata`, `.data`, `.text`) để quét nhanh hơn.
-fn doc_pe_sections(exe: &[u8]) -> Vec<(String, usize, usize)> {
+struct PeSection {
+    name: String,
+    rva: usize,
+    raw_ptr: usize,
+    raw_sz: usize,
+}
+
+/// Lấy danh sách PE sections (kèm `VirtualAddress` để giải địa chỉ `[rip + disp32]`).
+fn doc_pe_sections(exe: &[u8]) -> Vec<PeSection> {
     if exe.len() < 0x100 || &exe[0..2] != b"MZ" {
         return Vec::new();
     }
@@ -194,14 +201,52 @@ fn doc_pe_sections(exe: &[u8]) -> Vec<(String, usize, usize)> {
         let name = String::from_utf8_lossy(&exe[p..p + 8])
             .trim_end_matches('\0')
             .to_string();
+        let rva = u32::from_le_bytes([exe[p + 12], exe[p + 13], exe[p + 14], exe[p + 15]]) as usize;
         let raw_sz = u32::from_le_bytes([exe[p + 16], exe[p + 17], exe[p + 18], exe[p + 19]]) as usize;
         let raw_ptr = u32::from_le_bytes([exe[p + 20], exe[p + 21], exe[p + 22], exe[p + 23]]) as usize;
         if raw_ptr < exe.len() && raw_sz >= 32 {
             let len = raw_sz.min(exe.len() - raw_ptr);
-            ra.push((name, raw_ptr, len));
+            ra.push(PeSection {
+                name,
+                rva,
+                raw_ptr,
+                raw_sz: len,
+            });
         }
     }
     ra
+}
+
+fn rva_sang_file(sections: &[PeSection], rva: usize) -> Option<usize> {
+    for s in sections {
+        if rva >= s.rva && rva < s.rva + s.raw_sz {
+            return Some(s.raw_ptr + (rva - s.rva));
+        }
+    }
+    None
+}
+
+/// Thử ghép 8 hằng số 32-bit liên tiếp (trong cửa sổ `cua_so` byte lệnh) thành khóa 32 byte.
+fn thu_chuoi_imm32(
+    ds: &[(usize, [u8; 4])],
+    cua_so: usize,
+    xac_nhan: &dyn Fn([u8; 32]) -> bool,
+) -> Option<[u8; 32]> {
+    if ds.len() < 8 {
+        return None;
+    }
+    for w in ds.windows(8) {
+        if w[7].0 - w[0].0 <= cua_so {
+            let mut k = [0u8; 32];
+            for (idx, (_, b4)) in w.iter().enumerate() {
+                k[idx * 4..idx * 4 + 4].copy_from_slice(b4);
+            }
+            if do_da_dang_byte(&k) >= 18 && xac_nhan(k) {
+                return Some(k);
+            }
+        }
+    }
+    None
 }
 
 /// Quét file `.exe` của game để tìm khóa AES-256 mở được `pak_path`.
@@ -228,8 +273,8 @@ pub fn tim_khoa_aes_trong_exe(
         Pak::mo_voi_khoa(pak_path, Some(k)).is_ok()
     };
 
-    // Bước 1: Quét chuỗi Base64 (44 ký tự kết thúc '=') và chuỗi Hex (64 ký tự)
-    bao(&format!("Bước 1/3: quét chuỗi Base64 & Hex trong {ten_exe}..."));
+    // Bước 1: Quét chuỗi Base64 (44 ký tự kết thúc '=') và chuỗi Hex (64 hoặc 0x+64 ký tự)
+    bao(&format!("Bước 1/4: quét chuỗi Base64 & Hex trong {ten_exe}..."));
     let mut i = 0usize;
     while i + 44 <= exe.len() {
         let b = exe[i];
@@ -270,52 +315,109 @@ pub fn tim_khoa_aes_trong_exe(
         }
     }
 
-    // Bước 2: Quét mẫu dựng khóa 64-bit immediate x86-64 (`48 B8..BF <imm64>` × 4 gần nhau trong .text)
     let sections = doc_pe_sections(&exe);
-    let text_ranges: Vec<(usize, usize)> = if sections.is_empty() {
-        vec![(0, exe.len())]
+    let text_secs: Vec<(usize, usize, usize)> = if sections.is_empty() {
+        vec![(0, 0, exe.len())]
     } else {
         sections
             .iter()
-            .filter(|(n, _, _)| n.eq_ignore_ascii_case(".text"))
-            .map(|(_, o, l)| (*o, *l))
+            .filter(|s| s.name.eq_ignore_ascii_case(".text"))
+            .map(|s| (s.rva, s.raw_ptr, s.raw_sz))
             .collect()
     };
-    bao(&format!("Bước 2/3: quét mẫu lệnh dựng khóa x86-64 trong {ten_exe}..."));
-    for (off, len) in &text_ranges {
-        let seg = &exe[*off..*off + *len];
-        let mut imm64s: Vec<(usize, [u8; 8])> = Vec::new();
+
+    // Bước 2: Quét mẫu lệnh dựng khóa x86-64 trong .text:
+    //   2a. `mov dword ptr [mem], imm32` (C7 ...) × 8 (mẫu phổ biến nhất của UE4/UE5)
+    //   2b. `mov r32, imm32` (B8..BF / 41 B8..BF) × 8
+    //   2c. `mov r64, imm64` (48/49 B8..BF) × 4
+    bao(&format!("Bước 2/4: quét lệnh mov imm32/imm64 trong {ten_exe}..."));
+    for &(_, off, len) in &text_secs {
+        let seg = &exe[off..off + len];
+        let mut imm32_mem: Vec<(usize, [u8; 4])> = Vec::new();
+        let mut imm32_reg: Vec<(usize, [u8; 4])> = Vec::new();
+        let mut imm64_reg: Vec<(usize, [u8; 8])> = Vec::new();
         let mut p = 0usize;
-        while p + 10 <= seg.len() {
-            if (seg[p] == 0x48 || seg[p] == 0x49) && (0xB8..=0xBF).contains(&seg[p + 1]) {
-                let mut v = [0u8; 8];
-                v.copy_from_slice(&seg[p + 2..p + 10]);
-                // Giữ các hằng số 64-bit có entropy khá (ít nhất 4 byte khác nhau)
-                let mut bits = [0u64; 4];
-                for &x in &v {
-                    bits[(x >> 6) as usize] |= 1u64 << (x & 63);
-                }
-                let uniq = bits[0].count_ones()
-                    + bits[1].count_ones()
-                    + bits[2].count_ones()
-                    + bits[3].count_ones();
-                if uniq >= 5 {
-                    imm64s.push((p, v));
-                }
-                p += 10;
+        while p + 6 <= seg.len() {
+            // 2a: C7 [modrm] [sib?] [disp?] <imm32>
+            let c7_pos = if seg[p] == 0xC7 {
+                Some(p)
+            } else if seg[p] == 0x41 && p + 7 <= seg.len() && seg[p + 1] == 0xC7 {
+                Some(p + 1)
             } else {
-                p += 1;
+                None
+            };
+            if let Some(cp) = c7_pos {
+                let modrm = seg[cp + 1];
+                let imm_off = if modrm == 0x44 && cp + 7 <= seg.len() && seg[cp + 2] == 0x24 {
+                    Some(cp + 4) // C7 44 24 disp8 imm32
+                } else if modrm == 0x84 && cp + 10 <= seg.len() && seg[cp + 2] == 0x24 {
+                    Some(cp + 7) // C7 84 24 disp32 imm32
+                } else if modrm == 0x04 && cp + 6 <= seg.len() && seg[cp + 2] == 0x24 {
+                    Some(cp + 3) // C7 04 24 imm32
+                } else if (0x40..=0x47).contains(&modrm) && modrm != 0x44 && cp + 6 <= seg.len() {
+                    Some(cp + 3) // C7 40..47 disp8 imm32
+                } else if (0x80..=0x87).contains(&modrm) && modrm != 0x84 && cp + 9 <= seg.len() {
+                    Some(cp + 6) // C7 80..87 disp32 imm32
+                } else if (0x00..=0x07).contains(&modrm) && modrm != 0x04 && modrm != 0x05 {
+                    Some(cp + 2) // C7 00..07 imm32
+                } else {
+                    None
+                };
+                if let Some(io) = imm_off {
+                    if io + 4 <= seg.len() {
+                        let b4: [u8; 4] = seg[io..io + 4].try_into().unwrap();
+                        if b4 != [0, 0, 0, 0] && b4 != [0xFF, 0xFF, 0xFF, 0xFF] {
+                            imm32_mem.push((p, b4));
+                        }
+                        p = io + 4;
+                        continue;
+                    }
+                }
             }
+            // 2c: (48|49) B8..BF <imm64>
+            if p + 10 <= seg.len()
+                && (seg[p] == 0x48 || seg[p] == 0x49)
+                && (0xB8..=0xBF).contains(&seg[p + 1])
+            {
+                let v: [u8; 8] = seg[p + 2..p + 10].try_into().unwrap();
+                imm64_reg.push((p, v));
+                p += 10;
+                continue;
+            }
+            // 2b: [41] B8..BF <imm32>
+            if (0xB8..=0xBF).contains(&seg[p]) {
+                let b4: [u8; 4] = seg[p + 1..p + 5].try_into().unwrap();
+                if b4 != [0, 0, 0, 0] && b4 != [0xFF, 0xFF, 0xFF, 0xFF] {
+                    imm32_reg.push((p, b4));
+                }
+                p += 5;
+                continue;
+            }
+            if seg[p] == 0x41 && (0xB8..=0xBF).contains(&seg[p + 1]) {
+                let b4: [u8; 4] = seg[p + 2..p + 6].try_into().unwrap();
+                if b4 != [0, 0, 0, 0] && b4 != [0xFF, 0xFF, 0xFF, 0xFF] {
+                    imm32_reg.push((p, b4));
+                }
+                p += 6;
+                continue;
+            }
+            p += 1;
         }
-        if imm64s.len() >= 4 {
-            for w in imm64s.windows(4) {
+        if let Some(k) = thu_chuoi_imm32(&imm32_mem, 160, &xac_nhan) {
+            return Ok(Some(k));
+        }
+        if let Some(k) = thu_chuoi_imm32(&imm32_reg, 160, &xac_nhan) {
+            return Ok(Some(k));
+        }
+        if imm64_reg.len() >= 4 {
+            for w in imm64_reg.windows(4) {
                 if w[3].0 - w[0].0 <= 128 {
                     let mut k = [0u8; 32];
                     k[0..8].copy_from_slice(&w[0].1);
                     k[8..16].copy_from_slice(&w[1].1);
                     k[16..24].copy_from_slice(&w[2].1);
                     k[24..32].copy_from_slice(&w[3].1);
-                    if xac_nhan(k) {
+                    if do_da_dang_byte(&k) >= 18 && xac_nhan(k) {
                         return Ok(Some(k));
                     }
                 }
@@ -323,15 +425,80 @@ pub fn tim_khoa_aes_trong_exe(
         }
     }
 
-    // Bước 3: Quét các khối 32-byte entropy cao căn lề 4 byte trong .rdata / .data (và các section còn lại)
+    // Bước 3: Quét cặp lệnh SSE2 `movups/movaps/movdqa/movdqu xmm, [rip+disp32]` (tải 2 nửa 16 byte từ .rdata)
+    if !sections.is_empty() {
+        bao(&format!("Bước 3/4: quét cặp lệnh SSE2 XMM trong {ten_exe}..."));
+        for &(text_rva, off, len) in &text_secs {
+            let seg = &exe[off..off + len];
+            let mut xmm_loads: Vec<(usize, [u8; 16])> = Vec::new();
+            let mut p = 0usize;
+            while p + 8 <= seg.len() {
+                let (next_off, disp_off) = if seg[p] == 0x0F
+                    && (seg[p + 1] == 0x10 || seg[p + 1] == 0x28)
+                    && (seg[p + 2] & 0xC7) == 0x05
+                {
+                    (p + 7, p + 3)
+                } else if (seg[p] == 0x66 || seg[p] == 0xF3)
+                    && seg[p + 1] == 0x0F
+                    && seg[p + 2] == 0x6F
+                    && (seg[p + 3] & 0xC7) == 0x05
+                {
+                    (p + 8, p + 4)
+                } else if (seg[p] == 0x44 || seg[p] == 0x40)
+                    && seg[p + 1] == 0x0F
+                    && (seg[p + 2] == 0x10 || seg[p + 2] == 0x28)
+                    && (seg[p + 3] & 0xC7) == 0x05
+                {
+                    (p + 8, p + 4)
+                } else {
+                    p += 1;
+                    continue;
+                };
+                let disp = i32::from_le_bytes(seg[disp_off..disp_off + 4].try_into().unwrap());
+                let next_rva = (text_rva + next_off) as i64;
+                if let Ok(target_rva) = usize::try_from(next_rva + disp as i64) {
+                    if let Some(foff) = rva_sang_file(&sections, target_rva) {
+                        if foff + 16 <= exe.len() {
+                            let h: [u8; 16] = exe[foff..foff + 16].try_into().unwrap();
+                            // Bỏ qua hằng số toàn 0 hoặc lặp đơn giản
+                            if h != [0u8; 16] {
+                                xmm_loads.push((p, h));
+                            }
+                        }
+                    }
+                }
+                p = next_off;
+            }
+            for w in xmm_loads.windows(2) {
+                if w[1].0 - w[0].0 <= 80 {
+                    let mut k1 = [0u8; 32];
+                    k1[0..16].copy_from_slice(&w[0].1);
+                    k1[16..32].copy_from_slice(&w[1].1);
+                    if do_da_dang_byte(&k1) >= 18 && xac_nhan(k1) {
+                        return Ok(Some(k1));
+                    }
+                    let mut k2 = [0u8; 32];
+                    k2[0..16].copy_from_slice(&w[1].1);
+                    k2[16..32].copy_from_slice(&w[0].1);
+                    if do_da_dang_byte(&k2) >= 18 && xac_nhan(k2) {
+                        return Ok(Some(k2));
+                    }
+                }
+            }
+        }
+    }
+
+    // Bước 4: Quét các khối 32-byte entropy cao căn lề 4 byte trong .rdata / .data (và các section còn lại)
     let mut data_ranges: Vec<(String, usize, usize)> = if sections.is_empty() {
         vec![("toàn bộ".into(), 0, exe.len())]
     } else {
         let mut r: Vec<_> = sections
             .into_iter()
-            .filter(|(n, _, _)| !n.eq_ignore_ascii_case(".rsrc") && !n.eq_ignore_ascii_case(".reloc"))
+            .filter(|s| {
+                !s.name.eq_ignore_ascii_case(".rsrc") && !s.name.eq_ignore_ascii_case(".reloc")
+            })
+            .map(|s| (s.name, s.raw_ptr, s.raw_sz))
             .collect();
-        // Ưu tiên .rdata và .data trước .text
         r.sort_by_key(|(n, _, _)| match n.to_lowercase().as_str() {
             ".rdata" => 0,
             ".data" => 1,
@@ -343,14 +510,13 @@ pub fn tim_khoa_aes_trong_exe(
 
     for (ten_sec, off, len) in data_ranges.drain(..) {
         bao(&format!(
-            "Bước 3/3: quét vùng {ten_sec} ({:.1} MB) trong {ten_exe}...",
+            "Bước 4/4: quét vùng {ten_sec} ({:.1} MB) trong {ten_exe}...",
             len as f64 / (1024.0 * 1024.0)
         ));
         let seg = &exe[off..off + len];
         let mut p = 0usize;
         while p + 32 <= seg.len() {
             let w: &[u8; 32] = seg[p..p + 32].try_into().unwrap();
-            // Lọc nhanh: khóa AES-256 thật có độ đa dạng byte cao (>= 22/32 byte khác nhau)
             if do_da_dang_byte(w) >= 22 && xac_nhan(*w) {
                 return Ok(Some(*w));
             }
@@ -424,5 +590,17 @@ mod tests {
         std::fs::write(exe_bin.path(), &buf2).unwrap();
         let kq2 = tim_khoa_aes_trong_exe(exe_bin.path(), pak.path(), &|_| {}).unwrap();
         assert_eq!(kq2, Some(khoa));
+
+        // Trường hợp 3: khóa dựng bằng 8 lệnh `mov dword ptr [rsp+disp8], imm32` (C7 44 24 disp8 imm32)
+        let exe_mov = tempfile::NamedTempFile::new().unwrap();
+        let mut buf3 = vec![0x90u8; 512];
+        for (idx, chunk) in khoa.chunks_exact(4).enumerate() {
+            buf3.extend_from_slice(&[0xC7, 0x44, 0x24, (0x20 + idx * 4) as u8]);
+            buf3.extend_from_slice(chunk);
+        }
+        buf3.extend_from_slice(&[0x90u8; 512]);
+        std::fs::write(exe_mov.path(), &buf3).unwrap();
+        let kq3 = tim_khoa_aes_trong_exe(exe_mov.path(), pak.path(), &|_| {}).unwrap();
+        assert_eq!(kq3, Some(khoa));
     }
 }
