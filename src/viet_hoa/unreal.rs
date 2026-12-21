@@ -298,6 +298,17 @@ impl UnrealPak {
         self.locres.len()
     }
 
+    /// Trả về toàn bộ `(namespace, key, câu_tiếng_Anh)` từ các `.locres` đã nạp.
+    pub fn khoa_va_chu(&self) -> Vec<(String, String, String)> {
+        let mut ra = Vec::new();
+        for f in &self.locres {
+            if let Ok(ds) = do_file::doc_locres_co_khoa(&f.noi_dung) {
+                ra.extend(ds);
+            }
+        }
+        ra
+    }
+
     pub fn so_ufont(&self) -> usize {
         self.ufont.len()
     }

@@ -1122,6 +1122,73 @@ impl DangLocres {
     }
 }
 
+/// Đọc đầy đủ `(namespace, key, text)` từ file `.locres` Unreal (hỗ trợ bản v0, v1, v2, v3).
+/// Dùng để ghép câu thoại với tên file / GUID trong `.uexp` khi lồng tiếng game Unreal.
+pub fn doc_locres_co_khoa(b: &[u8]) -> Result<Vec<(String, String, String)>> {
+    let mut r = Doc { b, p: 0 };
+    let mut ban = 0u8;
+    if b.len() > 17 && b[..16] == MAGIC_LOCRES {
+        ban = b[16];
+        r.p = 17;
+    }
+    if ban == 0 {
+        let mut kq = Vec::new();
+        let so_ns = r.u32()?;
+        for _ in 0..so_ns {
+            let ns = r.fstr()?;
+            let so = r.u32()?;
+            for _ in 0..so {
+                let k = r.fstr()?;
+                let _hash = r.u32()?;
+                let v = r.fstr()?;
+                if la_chu_anh(&v) {
+                    kq.push((ns.clone(), k, v));
+                }
+            }
+        }
+        return Ok(kq);
+    }
+    let vt_mang = r.i64()? as usize;
+    let mut r2 = Doc { b, p: vt_mang };
+    let so = r2.i32()?;
+    let mut mang = Vec::with_capacity(so.max(0) as usize);
+    for _ in 0..so {
+        let v = r2.fstr()?;
+        if ban >= 2 {
+            let _dem = r2.i32()?;
+        }
+        mang.push(v);
+    }
+    if ban >= 2 {
+        let _tong_muc = r.u32()?;
+    }
+    let so_ns = r.u32()?;
+    let mut kq = Vec::new();
+    for _ in 0..so_ns {
+        if ban >= 3 {
+            let _ns_hash = r.u32()?;
+        }
+        let ns = r.fstr()?;
+        let so_k = r.u32()?;
+        for _ in 0..so_k {
+            if ban >= 3 {
+                let _k_hash = r.u32()?;
+            }
+            let k = r.fstr()?;
+            let _src_hash = r.u32()?;
+            let idx = r.i32()?;
+            if idx >= 0 {
+                if let Some(v) = mang.get(idx as usize) {
+                    if la_chu_anh(v) {
+                        kq.push((ns.clone(), k, v.clone()));
+                    }
+                }
+            }
+        }
+    }
+    Ok(kq)
+}
+
 impl Dang for DangLocres {
     fn doc(&self, b: &[u8]) -> Result<Vec<(String, String)>> {
         Ok(match DangLocres::nap(b)? {

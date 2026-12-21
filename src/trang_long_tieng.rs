@@ -317,28 +317,59 @@ impl TrangLongTieng {
                 if crate::kieu::nut_tien_do(ui, "long_tieng", "Ghép chữ + dịch câu còn thiếu (offline)", "Đang ghép", crate::kieu::TIM, !ban && so_clip > 0) {
                     let (dir, ten, lv2) = (g.thu_muc.clone(), g.ten.clone(), lv.clone());
                     self.nen("Đang ghép chữ", move |tt, dung| {
-                        let mut v = ViecFile::moi(&dir, &ten);
-                        v.viec.dung = dung.clone();
-                        let d2 = dung.clone();
-                        if v.kq_quet.is_none() {
-                            let t2 = tt.clone();
-                            v.quet(&move |s| t2.lock().unwrap().thong_bao = s.to_string(), &move || d2.load(Ordering::Relaxed));
-                        }
-                        v.doc_chon();
                         let mut clips = std::mem::take(&mut tt.lock().unwrap().clips);
-                        let tim = |en: &str| v.viec.tim(en);
-                        let mut n = lt::ghep_chu(&mut clips, &v.chu, &tim);
-                        let thieu: Vec<String> = clips.iter().filter(|c| c.en.is_some() && c.vi.is_none()).filter_map(|c| c.en.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-                        if !thieu.is_empty() {
+                        let mut n = 0usize;
+                        let mut tong_locres = 0usize;
+                        if crate::viet_hoa::unreal::nhan_dang(&dir).is_some() {
+                            let t2 = tt.clone();
                             let bc = Bao(tt.clone());
-                            let _ = v.viec.chay_offline(thieu, &bc);
+                            match lt::ghep_chu_unreal(
+                                &dir,
+                                &ten,
+                                &mut clips,
+                                dung,
+                                &move |s| t2.lock().unwrap().thong_bao = s.to_string(),
+                                &bc,
+                            ) {
+                                Ok((en_c, _, tong_l)) => {
+                                    n = en_c;
+                                    tong_locres = tong_l;
+                                }
+                                Err(e) => {
+                                    tt.lock().unwrap().thong_bao =
+                                        format!("Không đọc được .locres trong .pak ({e}), thử quét file chữ rời...");
+                                }
+                            }
+                        }
+                        if n == 0 {
+                            let mut v = ViecFile::moi(&dir, &ten);
+                            v.viec.dung = dung.clone();
+                            let d2 = dung.clone();
+                            if v.kq_quet.is_none() {
+                                let t2 = tt.clone();
+                                v.quet(&move |s| t2.lock().unwrap().thong_bao = s.to_string(), &move || d2.load(Ordering::Relaxed));
+                            }
+                            v.doc_chon();
                             let tim = |en: &str| v.viec.tim(en);
                             n = lt::ghep_chu(&mut clips, &v.chu, &tim);
+                            let thieu: Vec<String> = clips.iter().filter(|c| c.en.is_some() && c.vi.is_none()).filter_map(|c| c.en.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+                            if !thieu.is_empty() {
+                                let bc = Bao(tt.clone());
+                                let _ = v.viec.chay_offline(thieu, &bc);
+                                let tim = |en: &str| v.viec.tim(en);
+                                n = lt::ghep_chu(&mut clips, &v.chu, &tim);
+                            }
                         }
                         let co = clips.iter().filter(|c| c.vi.is_some()).count();
                         luu(&lv2, &clips);
                         tt.lock().unwrap().clips = clips;
-                        Ok(format!("Ghép được {n} file với câu chữ, {co} file đã có tiếng Việt. Thiếu thì xuất CSV, tự điền cột tieng_viet rồi nạp lại."))
+                        if tong_locres > 0 && co == 0 {
+                            Ok(format!(
+                                "Đã đọc {tong_locres} câu từ .locres trong .pak nhưng chưa khớp tự động được tên file âm thanh nào. Hãy bấm Xuất bảng ghép (CSV), điền cột tieng_viet cho các câu muốn lồng rồi bấm Nạp bảng ghép (CSV)."
+                            ))
+                        } else {
+                            Ok(format!("Ghép được {n} file với câu chữ, {co} file đã có tiếng Việt. Thiếu thì xuất CSV, tự điền cột tieng_viet rồi nạp lại."))
+                        }
                     });
                 }
                 if ui.add_enabled(!ban && so_clip > 0, egui::Button::new("Xuất bảng ghép (CSV)")).clicked() {
@@ -501,6 +532,14 @@ impl TrangLongTieng {
                 self.tt.lock().unwrap().thong_bao = tb;
             }
             let am_db = self.am_db;
+            if !co_viet && so_clip > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "Chưa có câu tiếng Việt nào (0/{so_clip} file) — bấm \"Ghép chữ + dịch câu còn thiếu\" ở mục 2 (hoặc Nạp bảng ghép CSV) trước để mở nút Lồng tiếng."
+                    ))
+                    .color(Color32::YELLOW),
+                );
+            }
             ui.horizontal_wrapped(|ui| {
                 if crate::kieu::nut_tien_do(ui, "long_tieng", "Lồng tiếng", "Đang lồng", crate::kieu::CAM, !ban && co_viet) {
                     let (dir, lv2, gan) = (g.thu_muc.clone(), lv.clone(), self.gan.clone());

@@ -511,6 +511,189 @@ pub fn ghep_chu(
     dem
 }
 
+fn tim_guid_trong_bytes<'a>(
+    data: &[u8],
+    khoa_guid: &'a HashMap<String, String>,
+) -> Option<&'a str> {
+    if data.len() < 32 {
+        return None;
+    }
+    let mut i = 0usize;
+    while i + 32 <= data.len() {
+        if data[i].is_ascii_hexdigit() {
+            let mut j = i;
+            while j < data.len() && data[j].is_ascii_hexdigit() {
+                j += 1;
+            }
+            if j - i == 32 {
+                if let Ok(s) = std::str::from_utf8(&data[i..j]) {
+                    if let Some(en) = khoa_guid.get(&s.to_ascii_uppercase()) {
+                        return Some(en.as_str());
+                    }
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+/// Ghép chữ cho game Unreal `.pak`: đọc `Game.locres` từ `.pak` + tái sử dụng bản dịch sẵn trong
+/// `UnrealPak` (khớp theo khóa tên file và GUID 32 ký tự trong `.uexp`), dịch offline câu còn thiếu.
+/// Trả về `(số_clip_ghép_được_chữ_Anh, số_clip_có_tiếng_Việt, tổng_số_câu_trong_locres)`.
+pub fn ghep_chu_unreal(
+    game: &Path,
+    ten_game: &str,
+    clips: &mut [Clip],
+    dung: &AtomicBool,
+    bao: &dyn Fn(&str),
+    bc: &dyn super::viec_dich::BaoCao,
+) -> Result<(usize, usize, usize)> {
+    let mut up = super::unreal::UnrealPak::nap(game, ten_game, bao)?;
+    let ds_locres = up.khoa_va_chu();
+    let tong_locres = ds_locres.len();
+    if ds_locres.is_empty() {
+        return Ok((0, 0, 0));
+    }
+
+    let mut khoa_ten: HashMap<String, String> = HashMap::new();
+    let mut khoa_guid: HashMap<String, String> = HashMap::new();
+    for (ns, k, en) in &ds_locres {
+        let k_low = k.rsplit(['/', '\\']).next().unwrap_or(k).to_lowercase();
+        if !k_low.is_empty() {
+            khoa_ten.entry(k_low.clone()).or_insert_with(|| en.clone());
+        }
+        if !ns.is_empty() && !k_low.is_empty() {
+            let ns_k = format!("{}_{}", ns.to_lowercase(), k_low);
+            khoa_ten.entry(ns_k).or_insert_with(|| en.clone());
+        }
+        if k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit()) {
+            khoa_guid
+                .entry(k.to_ascii_uppercase())
+                .or_insert_with(|| en.clone());
+        }
+    }
+
+    bao(&format!(
+        "Đang ghép {} file âm thanh với {tong_locres} câu trong .locres...",
+        clips.len()
+    ));
+
+    // Bước 1: khớp theo tên file / hậu tố tên file
+    for c in clips.iter_mut() {
+        if c.en.is_some() {
+            continue;
+        }
+        let t = stem(&c.rel);
+        let phan: Vec<&str> = t.split('_').collect();
+        let en = (0..phan.len()).find_map(|j| {
+            let duoi = phan[j..].join("_");
+            khoa_ten.get(&duoi).cloned()
+        });
+        if let Some(en) = en {
+            c.en = Some(en);
+        }
+    }
+
+    // Bước 2: với các clip `.uexp` chưa khớp, kiểm tra GUID 32 ký tự trong phần đầu/cuối `.uexp`
+    let chua_khop = clips
+        .iter()
+        .filter(|c| c.en.is_none() && c.pak.is_some() && c.rel.to_lowercase().ends_with(".uexp"))
+        .count();
+    if !khoa_guid.is_empty() && chua_khop > 0 {
+        let khoa_chu = super::unreal::doc_khoa_aes_luu(game);
+        let khoa_aes = super::unreal_pak::doc_khoa_aes(&khoa_chu).ok().flatten();
+        let mut pak_mo: HashMap<String, Option<(super::unreal_pak::Pak, HashMap<String, usize>)>> =
+            HashMap::new();
+        let mut da_quet = 0usize;
+        for c in clips.iter_mut() {
+            if dung.load(Ordering::Relaxed) {
+                break;
+            }
+            if c.en.is_some() || !c.rel.to_lowercase().ends_with(".uexp") {
+                continue;
+            }
+            let Some(pak_rel) = c.pak.as_deref() else {
+                continue;
+            };
+            da_quet += 1;
+            if da_quet % 200 == 0 {
+                bao(&format!(
+                    "Đang dò khóa phụ đề trong .uexp ({da_quet}/{chua_khop})..."
+                ));
+            }
+            let pak_opt = pak_mo.entry(pak_rel.to_string()).or_insert_with(|| {
+                let pak = super::unreal_pak::Pak::mo_voi_khoa(&game.join(pak_rel), khoa_aes).ok()?;
+                let mut idx: HashMap<String, usize> = HashMap::with_capacity(pak.tep.len());
+                for (i, m) in pak.tep.iter().enumerate() {
+                    let d = pak
+                        .day_du(m)
+                        .replace('\\', "/")
+                        .trim_start_matches("../")
+                        .trim_start_matches('/')
+                        .to_lowercase();
+                    idx.insert(d, i);
+                }
+                Some((pak, idx))
+            });
+            let Some((pak, idx)) = pak_opt.as_ref() else {
+                continue;
+            };
+            let Some(&mi) = idx.get(&c.rel.to_lowercase()) else {
+                continue;
+            };
+            let Ok(bytes) = pak.doc(&pak.tep[mi]) else {
+                continue;
+            };
+            // Chỉ quét phần metadata ngoài luồng OggS để tránh tốn thời gian
+            let ogg_pos = bytes
+                .windows(4)
+                .position(|w| w == b"OggS")
+                .unwrap_or(bytes.len());
+            let dau = &bytes[..ogg_pos.min(8192)];
+            let en = tim_guid_trong_bytes(dau, &khoa_guid).or_else(|| {
+                if bytes.len() > 4096 {
+                    tim_guid_trong_bytes(&bytes[bytes.len() - 4096..], &khoa_guid)
+                } else {
+                    None
+                }
+            });
+            if let Some(en) = en {
+                c.en = Some(en.to_string());
+            }
+        }
+    }
+
+    // Bước 3: tra bản dịch đã có trong UnrealPak.viec, dịch offline câu còn thiếu
+    let mut thieu_set = std::collections::BTreeSet::new();
+    for c in clips.iter_mut() {
+        if let Some(en) = c.en.as_deref() {
+            if let Some(vi) = up.viec.tim(en).filter(|v| v != en && !v.is_empty()) {
+                c.vi = Some(vi);
+            } else {
+                thieu_set.insert(en.to_string());
+            }
+        }
+    }
+    if !thieu_set.is_empty() && !dung.load(Ordering::Relaxed) {
+        let thieu: Vec<String> = thieu_set.into_iter().collect();
+        let _ = up.viec.chay_offline(thieu, bc);
+        for c in clips.iter_mut() {
+            if c.vi.is_none() {
+                if let Some(en) = c.en.as_deref() {
+                    c.vi = up.viec.tim(en).filter(|v| v != en && !v.is_empty());
+                }
+            }
+        }
+    }
+
+    let co_en = clips.iter().filter(|c| c.en.is_some()).count();
+    let co_vi = clips.iter().filter(|c| c.vi.is_some()).count();
+    Ok((co_en, co_vi, tong_locres))
+}
+
 /// Bảng ghép CSV (người dùng tự sửa trong Excel): tep, nguoi, tieng_anh, tieng_viet.
 pub fn xuat_csv(clips: &[Clip], p: &Path) -> Result<usize> {
     let mut w = csv::Writer::from_path(p)?;
