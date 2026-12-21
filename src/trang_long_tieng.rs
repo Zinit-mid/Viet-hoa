@@ -226,7 +226,56 @@ impl TrangLongTieng {
                     let (dir, lv2) = (g.thu_muc.clone(), lv.clone());
                     self.nen("Đang quét file âm thanh", move |tt, dung| {
                         let t2 = tt.clone();
-                        let clips = lt::quet(&dir, &move |s| t2.lock().unwrap().thong_bao = s.to_string(), dung);
+                        let mut clips = lt::quet(&dir, &move |s| t2.lock().unwrap().thong_bao = s.to_string(), dung);
+                        let mut tu_pak = false;
+                        if clips.is_empty() && crate::viet_hoa::unreal::nhan_dang(&dir).is_some() {
+                            let t3 = tt.clone();
+                            match lt::quet_unreal_pak(
+                                &dir,
+                                &lv2,
+                                &move |s| t3.lock().unwrap().thong_bao = s.to_string(),
+                                dung,
+                            )? {
+                                lt::KetQuaQuetPak::Co(ds) => {
+                                    clips = ds;
+                                    tu_pak = true;
+                                }
+                                lt::KetQuaQuetPak::KhongCo {
+                                    so_pak,
+                                    tong_file,
+                                    so_bnk,
+                                    so_uexp_am,
+                                    vi_du,
+                                    pak_loi,
+                                } => {
+                                    let mut ct = Vec::new();
+                                    if so_uexp_am > 0 {
+                                        ct.push(format!("{so_uexp_am} file SoundWave (.uexp)"));
+                                    }
+                                    if so_bnk > 0 {
+                                        ct.push(format!("{so_bnk} gói Wwise (.bnk)"));
+                                    }
+                                    let mo_ta = if ct.is_empty() {
+                                        "không thấy file thoại .wav/.ogg/.wem/.uexp/.bnk".to_string()
+                                    } else {
+                                        format!("phát hiện {}", ct.join(" và "))
+                                    };
+                                    let vd = if vi_du.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" (vd: {})", vi_du.join(", "))
+                                    };
+                                    let loi_p = if pak_loi.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" | pak lỗi: {}", pak_loi.join("; "))
+                                    };
+                                    anyhow::bail!(
+                                        "Đã quét {so_pak} gói .pak ({tong_file} file): không có file .wav/.ogg/.wem rời để lồng tiếng trực tiếp; {mo_ta}{vd}{loi_p}."
+                                    );
+                                }
+                            }
+                        }
                         if clips.is_empty() {
                             let goi = lt::dem_goi_am_thanh(&dir);
                             if goi.is_empty() {
@@ -239,7 +288,8 @@ impl TrangLongTieng {
                         let n = clips.len();
                         let gio: f64 = clips.iter().map(|c| c.giay).sum::<f64>() / 3600.0;
                         let ng: std::collections::HashSet<&str> = clips.iter().map(|c| c.nguoi.as_str()).collect();
-                        let msg = format!("Có {n} file âm thanh ({gio:.1} giờ), {} nhóm người nói.", ng.len());
+                        let nguon = if tu_pak { " trong gói .pak" } else { "" };
+                        let msg = format!("Có {n} file âm thanh{nguon} ({gio:.1} giờ), {} nhóm người nói.", ng.len());
                         tt.lock().unwrap().clips = clips;
                         Ok(msg)
                     });
@@ -387,7 +437,7 @@ impl TrangLongTieng {
         the(ui, "4. LỒNG TIẾNG VÀ CÀI", |ui| {
             let co_viet = self.tt.lock().unwrap().clips.iter().any(|c| c.vi.is_some());
             let da_lam = lv.join("LongTieng").is_dir();
-            let da_cai = lv.join("sao_luu_goc").is_dir();
+            let da_cai = lt::da_cai(&lv);
             if let Some(tb) = crate::am_luong::ve(
                 ui,
                 crate::am_luong::Loai::Game,
@@ -428,11 +478,31 @@ impl TrangLongTieng {
                 }
                 if crate::kieu::nut_tien_do(ui, "long_tieng", "Cài vào game", "Đang cài", crate::kieu::TIM, !ban && da_lam) {
                     let (dir, lv2) = (g.thu_muc.clone(), lv.clone());
-                    self.nen("Đang cài", move |_, _| Ok(format!("Đã chép {} file lồng tiếng vào game (bản gốc ở {}\\sao_luu_goc).", lt::cai(&dir, &lv2)?, lv2.display())));
+                    self.nen("Đang cài", move |_, _| {
+                        let n = lt::cai(&dir, &lv2)?;
+                        if lt::la_goi_unreal_pak(&lv2) {
+                            Ok(format!(
+                                "Đã đóng gói mod {} ({n} file thoại) vào thư mục Paks của game (không sửa file gốc).",
+                                lt::TEN_MOD_UNREAL
+                            ))
+                        } else {
+                            Ok(format!(
+                                "Đã chép {n} file lồng tiếng vào game (bản gốc ở {}\\sao_luu_goc).",
+                                lv2.display()
+                            ))
+                        }
+                    });
                 }
                 if ui.add_enabled(!ban && da_cai, egui::Button::new("Gỡ – trả lại giọng gốc")).clicked() {
                     let (dir, lv2) = (g.thu_muc.clone(), lv.clone());
-                    self.nen("Đang trả lại", move |_, _| Ok(format!("Đã trả lại {} file gốc.", lt::go(&dir, &lv2)?)));
+                    self.nen("Đang trả lại", move |_, _| {
+                        let n = lt::go(&dir, &lv2)?;
+                        if lt::la_goi_unreal_pak(&lv2) {
+                            Ok(format!("Đã xóa file mod {} – game trở lại giọng gốc.", lt::TEN_MOD_UNREAL))
+                        } else {
+                            Ok(format!("Đã trả lại {n} file gốc."))
+                        }
+                    });
                 }
                 if ui.add_enabled(ban, egui::Button::new("Dừng")).clicked() {
                     self.dung.store(true, Ordering::SeqCst);

@@ -17,10 +17,12 @@ use super::{giong_vieneu as gv, phien_am, wwise};
 use crate::duong_dan;
 
 pub const DUOI: [&str; 5] = ["wav", "ogg", "mp3", "flac", "opus"];
+pub const DUOI_PAK: [&str; 6] = ["wav", "ogg", "mp3", "flac", "opus", "wem"];
+pub const TEN_MOD_UNREAL: &str = "pakchunk99-viethoa-voice_P.pak";
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Clip {
-    /// đường dẫn tương đối trong thư mục game (dấu /)
+    /// đường dẫn tương đối trong thư mục game (dấu /), hoặc đường dẫn trong `.pak` so với `../../../`
     pub rel: String,
     pub giay: f64,
     pub sr: u32,
@@ -28,6 +30,28 @@ pub struct Clip {
     pub nguoi: String,
     pub en: Option<String>,
     pub vi: Option<String>,
+    /// Đường dẫn tương đối của file `.pak` (nếu âm thanh nằm trong gói Unreal `.pak`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pak: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct MetaPakUnreal {
+    thu_muc_paks: PathBuf,
+    phien_ban_pak: u32,
+    so_ten_nen: usize,
+}
+
+pub enum KetQuaQuetPak {
+    Co(Vec<Clip>),
+    KhongCo {
+        so_pak: usize,
+        tong_file: usize,
+        so_bnk: usize,
+        so_uexp_am: usize,
+        vi_du: Vec<String>,
+        pak_loi: Vec<String>,
+    },
 }
 
 fn ffmpeg_bin(ten: &str) -> PathBuf {
@@ -136,6 +160,196 @@ pub fn quet(thu_muc: &Path, bao: &(dyn Fn(&str) + Sync), dung: &AtomicBool) -> V
     v.sort_by(|a, b| a.rel.cmp(&b.rel));
     gan_nguoi_noi(&mut v);
     v
+}
+
+fn duoi_pak_hop_le(duong: &str) -> bool {
+    let d = duong.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    DUOI_PAK.iter().any(|x| *x == d)
+}
+
+fn la_uexp_am_thanh(duong_thap: &str) -> bool {
+    duong_thap.ends_with(".uexp")
+        && [
+            "/voice",
+            "/dialog",
+            "/dialogue",
+            "/speech",
+            "/audio",
+            "/sound",
+            "/vo/",
+            "_vo_",
+            "/sfx",
+        ]
+        .iter()
+        .any(|k| duong_thap.contains(k))
+}
+
+fn doc_thong_tin_bytes(rel: &str, bytes: &[u8], tam_dir: &Path, id: usize) -> Option<(f64, u32, u32)> {
+    let duoi = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if duoi == "wem" {
+        let (x, sr) = super::wem_giai_ma::giai_ma(bytes).ok()?;
+        let giay = x.len() as f64 / sr.max(1) as f64;
+        return (giay > 0.05).then_some((giay, sr, 1));
+    }
+    if duoi == "wav" {
+        let (x, sr) = wwise::doc_wav(bytes).ok()?;
+        let giay = x.len() as f64 / sr.max(1) as f64;
+        return (giay > 0.05).then_some((giay, sr, 1));
+    }
+    let p = tam_dir.join(format!("p_{id}.{duoi}"));
+    std::fs::write(&p, bytes).ok()?;
+    let kq = do_thong_tin(&p);
+    let _ = std::fs::remove_file(&p);
+    kq
+}
+
+/// Quét file âm thanh (`.wav`, `.ogg`, `.mp3`, `.flac`, `.opus`, `.wem`) trực tiếp từ trong các gói `.pak` Unreal.
+pub fn quet_unreal_pak(
+    thu_muc: &Path,
+    lv: &Path,
+    bao: &(dyn Fn(&str) + Sync),
+    dung: &AtomicBool,
+) -> Result<KetQuaQuetPak> {
+    let Some(paks) = super::unreal::nhan_dang(thu_muc) else {
+        bail!("không thấy file .pak nào trong thư mục game");
+    };
+    let khoa_chu = super::unreal::doc_khoa_aes_luu(thu_muc);
+    let khoa_aes = super::unreal_pak::doc_khoa_aes(&khoa_chu)?;
+
+    let mut pak_doc: Vec<Option<super::unreal_pak::Pak>> = Vec::new();
+    let mut pak_rels: Vec<String> = Vec::new();
+    let mut pak_loi: Vec<String> = Vec::new();
+    let mut am: BTreeMap<String, (usize, super::unreal_pak::MucPak)> = BTreeMap::new();
+    let mut tong_file = 0usize;
+    let mut so_bnk = 0usize;
+    let mut so_uexp_am = 0usize;
+    let mut vi_du: Vec<String> = Vec::new();
+    let mut meta: Option<MetaPakUnreal> = None;
+
+    for (i, p) in paks.iter().enumerate() {
+        let ten_f = p.file_name().unwrap_or_default().to_string_lossy();
+        if ten_f.eq_ignore_ascii_case(TEN_MOD_UNREAL)
+            || ten_f.eq_ignore_ascii_case(super::unreal::TEN_MOD)
+        {
+            pak_doc.push(None);
+            pak_rels.push(String::new());
+            continue;
+        }
+        bao(&format!("Đọc chỉ mục {ten_f} ({}/{})...", i + 1, paks.len()));
+        let rel_pak = p
+            .strip_prefix(thu_muc)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        pak_rels.push(rel_pak);
+        match super::unreal_pak::Pak::mo_voi_khoa(p, khoa_aes) {
+            Ok(pak) => {
+                if meta.is_none() {
+                    meta = Some(MetaPakUnreal {
+                        thu_muc_paks: p.parent().unwrap_or(thu_muc).to_path_buf(),
+                        phien_ban_pak: pak.phien_ban,
+                        so_ten_nen: pak.so_ten_nen,
+                    });
+                }
+                tong_file += pak.tep.len();
+                for m in &pak.tep {
+                    let k = pak
+                        .day_du(m)
+                        .replace('\\', "/")
+                        .trim_start_matches("../")
+                        .trim_start_matches('/')
+                        .to_string();
+                    let thap = k.to_lowercase();
+                    if duoi_pak_hop_le(&thap) {
+                        am.insert(k, (i, m.clone()));
+                    } else if thap.ends_with(".bnk") {
+                        so_bnk += 1;
+                        if vi_du.len() < 3 {
+                            vi_du.push(k);
+                        }
+                    } else if la_uexp_am_thanh(&thap) {
+                        so_uexp_am += 1;
+                        if vi_du.len() < 3 {
+                            vi_du.push(k);
+                        }
+                    }
+                }
+                pak_doc.push(Some(pak));
+            }
+            Err(e) => {
+                pak_loi.push(format!("{ten_f}: {e:#}"));
+                pak_doc.push(None);
+            }
+        }
+    }
+
+    if am.is_empty() {
+        return Ok(KetQuaQuetPak::KhongCo {
+            so_pak: paks.len(),
+            tong_file,
+            so_bnk,
+            so_uexp_am,
+            vi_du,
+            pak_loi,
+        });
+    }
+
+    let ds: Vec<(String, usize, super::unreal_pak::MucPak)> = am
+        .into_iter()
+        .map(|(k, (i, m))| (k, i, m))
+        .collect();
+    bao(&format!(
+        "Tìm thấy {} file âm thanh trong .pak – đang đo thời lượng...",
+        ds.len()
+    ));
+
+    let tam = lv.join("tam_quet_pak");
+    let _ = std::fs::create_dir_all(&tam);
+    let xong = AtomicUsize::new(0);
+    let tiep = AtomicUsize::new(0);
+    let kq: std::sync::Mutex<Vec<Clip>> = Default::default();
+    std::thread::scope(|s| {
+        for _ in 0..6 {
+            s.spawn(|| loop {
+                let idx = tiep.fetch_add(1, Ordering::Relaxed);
+                if idx >= ds.len() || dung.load(Ordering::Relaxed) {
+                    return;
+                }
+                let (rel, pi, muc) = &ds[idx];
+                if let Some(pak) = &pak_doc[*pi] {
+                    if let Ok(bytes) = pak.doc(muc) {
+                        if (3_000..40_000_000).contains(&bytes.len()) {
+                            if let Some((giay, sr, kenh)) = doc_thong_tin_bytes(rel, &bytes, &tam, idx) {
+                                kq.lock().unwrap().push(Clip {
+                                    rel: rel.clone(),
+                                    giay,
+                                    sr,
+                                    kenh,
+                                    pak: Some(pak_rels[*pi].clone()),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    }
+                }
+                let n = xong.fetch_add(1, Ordering::Relaxed) + 1;
+                if n % 200 == 0 {
+                    bao(&format!("Đang đo thời lượng trong .pak: {n}/{}", ds.len()));
+                }
+            });
+        }
+    });
+    let _ = std::fs::remove_dir_all(&tam);
+    if let Some(m) = meta {
+        let _ = std::fs::create_dir_all(lv);
+        if let Ok(b) = serde_json::to_vec_pretty(&m) {
+            let _ = std::fs::write(lv.join("unreal_pak_meta.json"), b);
+        }
+    }
+    let mut v = kq.into_inner().unwrap();
+    v.sort_by(|a, b| a.rel.cmp(&b.rel));
+    gan_nguoi_noi(&mut v);
+    Ok(KetQuaQuetPak::Co(v))
 }
 
 fn stem(rel: &str) -> String {
@@ -290,9 +504,36 @@ fn rms(x: &[f32]) -> f64 {
     }
 }
 
+fn giai_ma_clip(game: &Path, c: &Clip, tam: &Path, khoa_aes: Option<[u8; 32]>) -> Option<Vec<f32>> {
+    if let Some(pak_rel) = &c.pak {
+        let pak = super::unreal_pak::Pak::mo_voi_khoa(&game.join(pak_rel), khoa_aes).ok()?;
+        let muc = pak.tep.iter().find(|m| {
+            pak.day_du(m)
+                .replace('\\', "/")
+                .trim_start_matches("../")
+                .trim_start_matches('/')
+                == c.rel
+        })?;
+        let bytes = pak.doc(muc).ok()?;
+        let duoi = c.rel.rsplit('.').next().unwrap_or("wav").to_ascii_lowercase();
+        if duoi == "wem" {
+            let (x, sr) = super::wem_giai_ma::giai_ma(&bytes).ok()?;
+            let p = tam.join("goc_wem.wav");
+            wwise::ghi_wav16(&p, &x, sr).ok()?;
+            return giai_ma(&p, tam);
+        }
+        let p = tam.join(format!("goc.{duoi}"));
+        std::fs::write(&p, &bytes).ok()?;
+        return giai_ma(&p, tam);
+    }
+    giai_ma(&game.join(&c.rel), tam)
+}
+
 /// Giọng mẫu ~9–15 giây ghép từ chính các câu gốc của người nói (3–9 s trước, rồi 1,2–3 s / 9–14 s).
 fn mau_tu_goc(game: &Path, cau: &[&Clip], ra: &Path, tam: &Path) -> Result<bool> {
     std::fs::create_dir_all(tam)?;
+    let khoa_aes = super::unreal_pak::doc_khoa_aes(&super::unreal::doc_khoa_aes_luu(game))
+        .unwrap_or(None);
     let mut uu: Vec<&&Clip> = cau
         .iter()
         .filter(|c| (3.0..=9.0).contains(&c.giay))
@@ -306,7 +547,7 @@ fn mau_tu_goc(game: &Path, cau: &[&Clip], ra: &Path, tam: &Path) -> Result<bool>
     uu.extend(phu);
     let (mut y, mut tong) = (Vec::<f32>::new(), 0.0);
     for c in uu.into_iter().take(16) {
-        let Some(x) = giai_ma(&game.join(&c.rel), tam) else {
+        let Some(x) = giai_ma_clip(game, c, tam, khoa_aes) else {
             continue;
         };
         if x.len() < 48000 || rms(&x) < 0.01 {
@@ -473,27 +714,63 @@ pub fn long_tieng(
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| "0".into())
         != muc_am;
-    let mut viec_enc: Vec<(&Clip, PathBuf)> = Vec::new();
+    let mut viec_ff: Vec<(&Clip, PathBuf)> = Vec::new();
+    let mut viec_wem: Vec<(&Clip, PathBuf)> = Vec::new();
     for v in &viec {
         for d in &v.ds {
             let wav = v.ra.join(format!("{}.wav", d.0));
             if let Some(c) = can.iter().find(|c| id_clip(&c.rel) == d.0) {
                 if wav.is_file() {
-                    viec_enc.push((c, wav));
+                    if c.rel.to_ascii_lowercase().ends_with(".wem") {
+                        viec_wem.push((c, wav));
+                    } else {
+                        viec_ff.push((c, wav));
+                    }
                 }
             }
         }
     }
     let xong = AtomicUsize::new(0);
+    if !viec_wem.is_empty() {
+        let ww = wwise::tim_wwise_console()
+            .ok_or_else(|| anyhow!("Game dùng âm thanh Wwise (.wem) — cần cài Wwise để mã hóa lại .wem"))?;
+        let muc_wem: Vec<(String, PathBuf)> = viec_wem
+            .iter()
+            .map(|(c, w)| (id_clip(&c.rel), w.clone()))
+            .collect();
+        let wem_ra = lv.join("wem_tam");
+        let wem_map = wwise::ma_hoa(
+            &muc_wem,
+            &ww,
+            &wem_ra,
+            &tam.join("wwise"),
+            tang_db,
+            100,
+            &lv.join("wwise.log"),
+            dung,
+            &|s| bao(s),
+        )?;
+        for (c, _) in &viec_wem {
+            if let Some(p) = wem_map.get(&id_clip(&c.rel)) {
+                let dich = ra_dir.join(&c.rel);
+                if let Some(cha) = dich.parent() {
+                    let _ = std::fs::create_dir_all(cha);
+                }
+                if std::fs::copy(p, &dich).is_ok() {
+                    xong.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
     let tiep = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..6 {
             s.spawn(|| loop {
                 let i = tiep.fetch_add(1, Ordering::Relaxed);
-                if i >= viec_enc.len() || dung.load(Ordering::Relaxed) {
+                if i >= viec_ff.len() || dung.load(Ordering::Relaxed) {
                     return;
                 }
-                let (c, wav) = &viec_enc[i];
+                let (c, wav) = &viec_ff[i];
                 let ra = ra_dir.join(&c.rel);
                 let moi = !doi_am
                     && ra.is_file()
@@ -502,7 +779,7 @@ pub fn long_tieng(
                 if moi || ma_hoa_lai(wav, c, &ra, tang_db) {
                     let n = xong.fetch_add(1, Ordering::Relaxed) + 1;
                     if n % 200 == 0 {
-                        tien_do(n, viec_enc.len(), " (mã hóa)");
+                        tien_do(n, viec_ff.len() + viec_wem.len(), " (mã hóa)");
                     }
                 }
             });
@@ -519,13 +796,57 @@ pub fn long_tieng(
     }))
 }
 
-/// Chép file lồng tiếng vào game, sao lưu bản gốc lần đầu vào `<lv>\sao_luu_goc`. → số file.
+fn doc_meta_pak(lv: &Path) -> Option<MetaPakUnreal> {
+    let b = std::fs::read(lv.join("unreal_pak_meta.json")).ok()?;
+    serde_json::from_slice(&b).ok()
+}
+
+/// Kiểm tra game này cài lồng tiếng bằng gói mod Unreal `.pak`.
+pub fn la_goi_unreal_pak(lv: &Path) -> bool {
+    doc_meta_pak(lv).is_some()
+}
+
+pub fn da_cai(lv: &Path) -> bool {
+    if let Some(meta) = doc_meta_pak(lv) {
+        return meta.thu_muc_paks.join(TEN_MOD_UNREAL).is_file();
+    }
+    lv.join("sao_luu_goc").is_dir()
+}
+
+/// Chép file lồng tiếng vào game (hoặc đóng mod `pakchunk99-viethoa-voice_P.pak` cho game Unreal). → số file.
 pub fn cai(game: &Path, lv: &Path) -> Result<usize> {
     let nguon = lv.join("LongTieng");
-    let sao = lv.join("sao_luu_goc");
     if !nguon.is_dir() {
         bail!("chưa có file lồng tiếng – bấm Lồng tiếng trước");
     }
+    if let Some(meta) = doc_meta_pak(lv) {
+        let mut g = super::unreal_pak::GhiPak::moi(meta.phien_ban_pak, meta.so_ten_nen)?;
+        let mut cho = vec![nguon.clone()];
+        let mut n = 0usize;
+        while let Some(d) = cho.pop() {
+            for e in std::fs::read_dir(&d)?.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    cho.push(p);
+                    continue;
+                }
+                let rel = p
+                    .strip_prefix(&nguon)
+                    .map_err(|e| anyhow!("{e}"))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                g.tep.insert(rel, std::fs::read(&p)?);
+                n += 1;
+            }
+        }
+        if n == 0 {
+            bail!("chưa có file lồng tiếng nào để đóng gói");
+        }
+        std::fs::create_dir_all(&meta.thu_muc_paks)?;
+        g.ghi(&meta.thu_muc_paks.join(TEN_MOD_UNREAL))?;
+        return Ok(n);
+    }
+    let sao = lv.join("sao_luu_goc");
     let mut cho = vec![nguon.clone()];
     let mut n = 0;
     while let Some(d) = cho.pop() {
@@ -553,8 +874,16 @@ pub fn cai(game: &Path, lv: &Path) -> Result<usize> {
     Ok(n)
 }
 
-/// Trả lại file gốc từ bản sao lưu. → số file.
+/// Trả lại file gốc từ bản sao lưu (hoặc xóa file mod `pakchunk99-viethoa-voice_P.pak` với game Unreal). → số file.
 pub fn go(game: &Path, lv: &Path) -> Result<usize> {
+    if let Some(meta) = doc_meta_pak(lv) {
+        let p = meta.thu_muc_paks.join(TEN_MOD_UNREAL);
+        if p.is_file() {
+            std::fs::remove_file(&p)?;
+            return Ok(1);
+        }
+        return Ok(0);
+    }
     let sao = lv.join("sao_luu_goc");
     if !sao.is_dir() {
         bail!("không có bản sao lưu để trả lại");
