@@ -167,6 +167,19 @@ fn duoi_pak_hop_le(duong: &str) -> bool {
     DUOI_PAK.iter().any(|x| *x == d)
 }
 
+/// Kiểm tra đường dẫn nằm trong thư mục bản địa hóa `/l10n/<mã>/` không phải tiếng Anh
+/// (vd `/l10n/fr/`, `/l10n/de/`, `/l10n/es/`, `/l10n/it/`, `/l10n/ru/`, `/l10n/ja/`, `/l10n/zh/`...).
+fn la_l10n_khong_phai_anh(thap: &str) -> bool {
+    if let Some(pos) = thap.find("/l10n/") {
+        let sau = &thap[pos + 6..];
+        let ma = sau.split('/').next().unwrap_or("");
+        if !ma.is_empty() && ma != "en" && !ma.starts_with("en-") && !ma.starts_with("en_") {
+            return true;
+        }
+    }
+    false
+}
+
 fn bo_qua_uexp_khong_phai_thoai(thap: &str) -> bool {
     [
         "sound_mix",
@@ -311,6 +324,10 @@ pub fn quet_unreal_pak(
                         .trim_start_matches('/')
                         .to_string();
                     let thap = k.to_lowercase();
+                    // Bỏ qua các bản lồng tiếng ngôn ngữ khác (/l10n/fr/, /l10n/de/, /l10n/ru/...) để tránh nhân 6 lần số file
+                    if la_l10n_khong_phai_anh(&thap) {
+                        continue;
+                    }
                     if duoi_pak_hop_le(&thap) {
                         am.insert(k, (i, m.clone()));
                     } else if thap.ends_with(".uasset") {
@@ -446,6 +463,77 @@ fn tien_to(s: &str) -> String {
     }
 }
 
+/// Rút gọn tên nhóm nhân vật từ tên thư mục/file kiểu Unreal (`vo_et_questeventmudtoothmerchant_city` → `mudtoothmerchant`).
+fn lam_sach_ten_nguoi(ten: &str) -> String {
+    let mut s = ten.trim().to_lowercase();
+    for pre in ["vo_et_", "vo_", "et_"] {
+        if let Some(rest) = s.strip_prefix(pre) {
+            if !rest.is_empty() {
+                s = rest.to_string();
+            }
+        }
+    }
+    for suf in [
+        "_base",
+        "_city",
+        "_snow",
+        "_swamp",
+        "_wasteland",
+        "_jungle",
+        "_earth",
+        "_corsus",
+        "_rhom",
+        "_yaesha",
+        "_reisum",
+        "_ward13",
+        "_dlc",
+        "_dlc1",
+        "_dlc2",
+        "_fight",
+        "_recordings",
+        "_recording",
+        "_dialogue",
+        "_dialog",
+        "_npc",
+    ] {
+        if let Some(rest) = s.strip_suffix(suf) {
+            if rest.len() >= 3 {
+                s = rest.to_string();
+            }
+        }
+    }
+    for pre in [
+        "questoverworldpoi",
+        "questminiboss",
+        "questsmalld",
+        "questchurch",
+        "questevent",
+        "questintro",
+        "snowbiomedlc",
+        "character",
+        "quest",
+    ] {
+        if let Some(rest) = s.strip_prefix(pre) {
+            if rest.len() >= 3 {
+                s = rest.to_string();
+            }
+        }
+    }
+    for suf in ["dialogue", "dialog", "npc", "recordings", "fight"] {
+        if let Some(rest) = s.strip_suffix(suf) {
+            if rest.len() >= 3 {
+                s = rest.to_string();
+            }
+        }
+    }
+    let s = s.trim_matches('_').to_string();
+    if s.is_empty() {
+        ten.to_lowercase()
+    } else {
+        s
+    }
+}
+
 /// Người nói: nếu thư mục chứa nhiều tiền tố tên file khác nhau thì theo tiền tố, không thì theo tên thư mục.
 fn gan_nguoi_noi(v: &mut [Clip]) {
     let mut theo_thu_muc: HashMap<String, Vec<usize>> = HashMap::new();
@@ -462,15 +550,15 @@ fn gan_nguoi_noi(v: &mut [Clip]) {
         let tt: std::collections::HashSet<String> =
             ids.iter().map(|&i| tien_to(&stem(&v[i].rel))).collect();
         let theo_tien_to = tt.len() >= 3 && tt.len() * 2 <= ids.len();
-        let ten_d = d
-            .rsplit('/')
-            .next()
-            .filter(|x| !x.is_empty())
-            .unwrap_or("khac")
-            .to_lowercase();
+        let ten_d = lam_sach_ten_nguoi(
+            d.rsplit('/')
+                .next()
+                .filter(|x| !x.is_empty())
+                .unwrap_or("khac"),
+        );
         for i in ids {
             v[i].nguoi = if theo_tien_to {
-                tien_to(&stem(&v[i].rel))
+                lam_sach_ten_nguoi(&tien_to(&stem(&v[i].rel)))
             } else {
                 ten_d.clone()
             };
