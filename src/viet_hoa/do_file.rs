@@ -1165,13 +1165,13 @@ pub fn doc_locres_co_khoa(b: &[u8]) -> Result<Vec<(String, String, String)>> {
     let so_ns = r.u32()?;
     let mut kq = Vec::new();
     for _ in 0..so_ns {
-        if ban >= 3 {
+        if ban >= 2 {
             let _ns_hash = r.u32()?;
         }
         let ns = r.fstr()?;
         let so_k = r.u32()?;
         for _ in 0..so_k {
-            if ban >= 3 {
+            if ban >= 2 {
                 let _k_hash = r.u32()?;
             }
             let k = r.fstr()?;

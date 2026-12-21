@@ -114,80 +114,76 @@ fn doc_imports(
     Some(ra)
 }
 
-/// Đọc bảng FName và các Import khớp với `clip_stems` (tên file âm thanh không đuôi, chữ thường)
-/// từ header `.uasset`. Trả về danh sách `(FPackageIndex âm, tên_stem_chữ_thường)`.
-pub fn tim_import_am_thanh(
-    uasset: &[u8],
-    clip_stems: &HashSet<String>,
-) -> Vec<(i32, String)> {
+fn ten_stem_tu_fname(s: &str) -> String {
+    let cuoi = s.rsplit(['/', '\\', '.']).next().unwrap_or(s);
+    cuoi.to_lowercase()
+}
+
+/// Đọc bảng FName từ `.uasset` và trả về `(danh_sách_tên, vị_trí_sau_NameOffset)`.
+fn doc_ten_uasset(uasset: &[u8]) -> Option<(Vec<String>, usize)> {
     let mut r = Doc { b: uasset, p: 0 };
     if r.u32() != Some(UASSET_MAGIC) {
-        return Vec::new();
+        return None;
     }
-    let Some(legacy_ver) = r.i32() else {
-        return Vec::new();
-    };
-    if legacy_ver != -4 && r.i32().is_none() {
-        return Vec::new();
+    let legacy_ver = r.i32()?;
+    if legacy_ver != -4 {
+        r.i32()?;
     }
-    let Some(ue4_ver) = r.i32() else {
-        return Vec::new();
-    };
-    if r.i32().is_none() {
-        return Vec::new();
-    }
-    // CustomVersions
+    let ue4_ver = r.i32()?;
+    r.i32()?; // Licensee
     if legacy_ver <= -2 {
-        let Some(cv_count) = r.i32() else {
-            return Vec::new();
-        };
+        let cv_count = r.i32()?;
         if !(0..=1024).contains(&cv_count) {
-            return Vec::new();
+            return None;
         }
         let skip = (cv_count as usize) * 20;
         if r.p + skip > uasset.len() {
-            return Vec::new();
+            return None;
         }
         r.p += skip;
     }
-    let Some(_total_header_size) = r.i32() else {
-        return Vec::new();
-    };
-    if r.fstr().is_none() {
-        return Vec::new();
-    }
-    let Some(_pkg_flags) = r.u32() else {
-        return Vec::new();
-    };
-    let (Some(name_count), Some(name_offset)) = (r.i32(), r.i32()) else {
-        return Vec::new();
-    };
+    let _total_header_size = r.i32()?;
+    r.fstr()?; // FolderName
+    let _pkg_flags = r.u32()?;
+    let (name_count, name_offset) = (r.i32()?, r.i32()?);
     if name_count <= 0 || name_count > 200_000 || name_offset <= 0 {
-        return Vec::new();
+        return None;
     }
     let name_count = name_count as usize;
     let name_offset = name_offset as usize;
     let co_hash = ue4_ver == 0 || ue4_ver >= 504;
-    let Some(names) = doc_bang_ten(uasset, name_offset, name_count, co_hash)
-        .or_else(|| doc_bang_ten(uasset, name_offset, name_count, !co_hash))
-    else {
+    let names = doc_bang_ten(uasset, name_offset, name_count, co_hash)
+        .or_else(|| doc_bang_ten(uasset, name_offset, name_count, !co_hash))?;
+    Some((names, r.p))
+}
+
+/// Đọc bảng FName và các Import khớp với `clip_stems` (tên file âm thanh không đuôi, chữ thường)
+/// từ header `.uasset`. Trả về danh sách `(FPackageIndex âm, tên_stem_chữ_thường)` —
+/// cũng trả về `(name_idx >= 0, stem)` nếu chỉ khớp qua FName (SoftObjectProperty).
+pub fn tim_import_am_thanh(
+    uasset: &[u8],
+    clip_stems: &HashSet<String>,
+) -> Vec<(i32, String)> {
+    let Some((names, pos_sau_name)) = doc_ten_uasset(uasset) else {
         return Vec::new();
     };
 
-    // Kiểm tra nhanh xem bảng tên có chứa ít nhất 1 clip_stem không trước khi đọc bảng Import
-    let co_khop = names.iter().any(|n| clip_stems.contains(&n.to_lowercase()));
-    if !co_khop {
+    // Tìm các FName khớp với clip_stems (kể cả đường dẫn mềm /Game/.../VO_ET_...VO_ET_...)
+    let mut khop_fname: Vec<(i32, String)> = Vec::new();
+    for (idx, n) in names.iter().enumerate() {
+        let st = ten_stem_tu_fname(n);
+        if clip_stems.contains(&st) {
+            khop_fname.push((idx as i32, st));
+        }
+    }
+    if khop_fname.is_empty() {
         return Vec::new();
     }
 
     // Dò vị trí (ImportCount, ImportOffset) theo các biến thể UE4 header (có / không có LocalizationId & GatherableTextData)
-    let pos_sau_name = r.p;
     let mut thu_vi_tri: Vec<usize> = Vec::new();
-    // Biến thể 1: có GatherableTextData (8 byte) + Export (8 byte) → Import ở +16
     thu_vi_tri.push(pos_sau_name + 16);
-    // Biến thể 2: không có GatherableTextData → Import ở +8
     thu_vi_tri.push(pos_sau_name + 8);
-    // Biến thể 3: có LocalizationId FString ngay sau NameOffset
     {
         let mut r_loc = Doc {
             b: uasset,
@@ -199,31 +195,27 @@ pub fn tim_import_am_thanh(
         }
     }
 
-    let mut imports = None;
+    let mut ra = Vec::new();
     for pos in thu_vi_tri {
         let mut ri = Doc { b: uasset, p: pos };
         let (Some(ic), Some(io)) = (ri.i32(), ri.i32()) else {
             continue;
         };
         if ic > 0 && io > 0 {
-            if let Some(imp) = doc_imports(uasset, io as usize, ic as usize, names.len()) {
-                imports = Some(imp);
+            if let Some(imports) = doc_imports(uasset, io as usize, ic as usize, names.len()) {
+                for (neg_idx, obj_name_idx) in imports {
+                    let st = ten_stem_tu_fname(&names[obj_name_idx]);
+                    if clip_stems.contains(&st) {
+                        ra.push((neg_idx, st));
+                    }
+                }
                 break;
             }
         }
     }
 
-    let Some(imports) = imports else {
-        return Vec::new();
-    };
-
-    let mut ra = Vec::new();
-    for (neg_idx, obj_name_idx) in imports {
-        let stem_low = names[obj_name_idx].to_lowercase();
-        if clip_stems.contains(&stem_low) {
-            ra.push((neg_idx, stem_low));
-        }
-    }
+    // Gộp thêm các tham chiếu FName (cho SoftObjectProperty / FSoftObjectPath)
+    ra.extend(khop_fname);
     ra
 }
 
@@ -258,8 +250,8 @@ fn tim_tat_ca_guid<'a>(
     ra
 }
 
-/// Khớp các SoundWave được import trong `.uasset` với câu thoại `Game.locres` (GUID 32 ký tự)
-/// nằm cạnh nhau trong cùng node/struct của `.uexp`.
+/// Khớp các SoundWave được tham chiếu trong `.uasset` (cả ImportTable lẫn SoftObjectProperty/FName)
+/// với câu thoại `Game.locres` (GUID 32 ký tự) nằm cạnh nhau trong cùng node/struct của `.uexp`.
 /// Trả về danh sách `(tên_stem_chữ_thường, câu_tiếng_Anh)`.
 pub fn khop_uasset_uexp(
     uasset: &[u8],
@@ -270,8 +262,8 @@ pub fn khop_uasset_uexp(
     if uasset.len() < 64 || uexp.len() < 32 || clip_stems.is_empty() || khoa_guid.is_empty() {
         return Vec::new();
     }
-    let sw_imports = tim_import_am_thanh(uasset, clip_stems);
-    if sw_imports.is_empty() {
+    let sw_refs = tim_import_am_thanh(uasset, clip_stems);
+    if sw_refs.is_empty() {
         return Vec::new();
     }
     let guid_hits = tim_tat_ca_guid(uexp, khoa_guid);
@@ -283,31 +275,50 @@ pub fn khop_uasset_uexp(
     let mut ra = Vec::new();
     let mut da_gan: HashSet<String> = HashSet::new();
 
-    for (neg_idx, stem_low) in sw_imports {
+    for (ref_idx, stem_low) in sw_refs {
         if da_gan.contains(&stem_low) {
             continue;
         }
-        let pat = neg_idx.to_le_bytes();
         let mut tot_nhat: Option<(usize, &str)> = None;
-        for (pos, w) in uexp.windows(4).enumerate() {
-            if w != pat {
-                continue;
+        if ref_idx < 0 {
+            // Hard ObjectProperty: FPackageIndex (4 byte âm)
+            let pat = ref_idx.to_le_bytes();
+            for (pos, w) in uexp.windows(4).enumerate() {
+                if w != pat {
+                    continue;
+                }
+                let uu_tien = if pos > 0 && uexp[pos - 1] == 0 {
+                    0usize
+                } else {
+                    256usize
+                };
+                let idx = guid_hits.partition_point(|(gp, _)| *gp < pos);
+                for cand in [idx.checked_sub(1), Some(idx)].into_iter().flatten() {
+                    if let Some(&(gp, en)) = guid_hits.get(cand) {
+                        let kc = gp.abs_diff(pos);
+                        if kc <= CUA_SO {
+                            let diem = kc + uu_tien;
+                            if tot_nhat.is_none_or(|(d, _)| diem < d) {
+                                tot_nhat = Some((diem, en));
+                            }
+                        }
+                    }
+                }
             }
-            // Trong FPropertyTag (ObjectProperty), byte ngay trước FPackageIndex thường là 0x00
-            let uu_tien = if pos > 0 && uexp[pos - 1] == 0 {
-                0usize
-            } else {
-                256usize
-            };
-            // Tìm GUID gần nhất bằng binary search
-            let idx = guid_hits.partition_point(|(gp, _)| *gp < pos);
-            for cand in [idx.checked_sub(1), Some(idx)].into_iter().flatten() {
-                if let Some(&(gp, en)) = guid_hits.get(cand) {
-                    let kc = gp.abs_diff(pos);
-                    if kc <= CUA_SO {
-                        let diem = kc + uu_tien;
-                        if tot_nhat.is_none_or(|(d, _)| diem < d) {
-                            tot_nhat = Some((diem, en));
+        } else {
+            // SoftObjectProperty / FSoftObjectPath / FNameProperty: [FName index (i32), number = 0 (i32)]
+            let mut pat8 = [0u8; 8];
+            pat8[..4].copy_from_slice(&ref_idx.to_le_bytes());
+            for (pos, w) in uexp.windows(8).enumerate() {
+                if w != pat8 {
+                    continue;
+                }
+                let idx = guid_hits.partition_point(|(gp, _)| *gp < pos);
+                for cand in [idx.checked_sub(1), Some(idx)].into_iter().flatten() {
+                    if let Some(&(gp, en)) = guid_hits.get(cand) {
+                        let kc = gp.abs_diff(pos);
+                        if kc <= CUA_SO && tot_nhat.is_none_or(|(d, _)| kc < d) {
+                            tot_nhat = Some((kc, en));
                         }
                     }
                 }
