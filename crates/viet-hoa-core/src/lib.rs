@@ -2,3 +2,4 @@
 
 pub mod godot_pck;
 pub mod unreal_pak;
+pub mod unreal_soundwave;

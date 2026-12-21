@@ -167,25 +167,73 @@ fn duoi_pak_hop_le(duong: &str) -> bool {
     DUOI_PAK.iter().any(|x| *x == d)
 }
 
-fn la_uexp_am_thanh(duong_thap: &str) -> bool {
-    duong_thap.ends_with(".uexp")
+fn bo_qua_uexp_khong_phai_thoai(thap: &str) -> bool {
+    [
+        "sound_mix",
+        "soundmix",
+        "soundclass",
+        "sound_class",
+        "attenuation",
+        "concurrency",
+        "submix",
+        "/music/",
+        "/mus_",
+        "/amb_",
+        "/ambience/",
+        "/ambient/",
+        "/sfx/",
+        "/foley/",
+        "/weapons/",
+        "/impacts/",
+        "/footsteps/",
+        "/ui/",
+    ]
+    .iter()
+    .any(|k| thap.contains(k))
+}
+
+fn la_uexp_thoai(thap: &str) -> bool {
+    thap.ends_with(".uexp")
+        && !bo_qua_uexp_khong_phai_thoai(thap)
         && [
-            "/voice",
             "/dialog",
             "/dialogue",
-            "/speech",
-            "/audio",
-            "/sound",
+            "/voice",
             "/vo/",
+            "/vo_",
             "_vo_",
-            "/sfx",
+            "/speech",
+            "/cinematic",
+            "/cutscene",
+            "/narrat",
+            "/conversation",
+            "/npc/",
+            "/characters/",
         ]
         .iter()
-        .any(|k| duong_thap.contains(k))
+        .any(|k| thap.contains(k))
+}
+
+fn la_uexp_am_thanh(thap: &str) -> bool {
+    thap.ends_with(".uexp")
+        && !bo_qua_uexp_khong_phai_thoai(thap)
+        && ["/audio", "/sound", "/voice", "/dialog", "/speech", "/vo/"]
+            .iter()
+            .any(|k| thap.contains(k))
 }
 
 fn doc_thong_tin_bytes(rel: &str, bytes: &[u8], tam_dir: &Path, id: usize) -> Option<(f64, u32, u32)> {
     let duoi = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if duoi == "uexp" {
+        let ogg = viet_hoa_core::unreal_soundwave::trich_ogg(bytes)?;
+        let (giay, sr, kenh) = viet_hoa_core::unreal_soundwave::doc_thong_tin_ogg(ogg)?;
+        return (0.25..=120.0).contains(&giay).then_some((giay, sr, kenh));
+    }
+    if duoi == "ogg" {
+        if let Some(info) = viet_hoa_core::unreal_soundwave::doc_thong_tin_ogg(bytes) {
+            return Some(info);
+        }
+    }
     if duoi == "wem" {
         let (x, sr) = super::wem_giai_ma::giai_ma(bytes).ok()?;
         let giay = x.len() as f64 / sr.max(1) as f64;
@@ -203,7 +251,7 @@ fn doc_thong_tin_bytes(rel: &str, bytes: &[u8], tam_dir: &Path, id: usize) -> Op
     kq
 }
 
-/// Quét file âm thanh (`.wav`, `.ogg`, `.mp3`, `.flac`, `.opus`, `.wem`) trực tiếp từ trong các gói `.pak` Unreal.
+/// Quét file âm thanh (`.wav`, `.ogg`, `.mp3`, `.flac`, `.opus`, `.wem`, và UE4 SoundWave `.uexp`) từ trong các gói `.pak` Unreal.
 pub fn quet_unreal_pak(
     thu_muc: &Path,
     lv: &Path,
@@ -220,6 +268,9 @@ pub fn quet_unreal_pak(
     let mut pak_rels: Vec<String> = Vec::new();
     let mut pak_loi: Vec<String> = Vec::new();
     let mut am: BTreeMap<String, (usize, super::unreal_pak::MucPak)> = BTreeMap::new();
+    let mut uexp_thoai: BTreeMap<String, (usize, super::unreal_pak::MucPak)> = BTreeMap::new();
+    let mut uexp_am: BTreeMap<String, (usize, super::unreal_pak::MucPak)> = BTreeMap::new();
+    let mut uasset_co: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut tong_file = 0usize;
     let mut so_bnk = 0usize;
     let mut so_uexp_am = 0usize;
@@ -262,16 +313,25 @@ pub fn quet_unreal_pak(
                     let thap = k.to_lowercase();
                     if duoi_pak_hop_le(&thap) {
                         am.insert(k, (i, m.clone()));
+                    } else if thap.ends_with(".uasset") {
+                        uasset_co.insert(thap);
                     } else if thap.ends_with(".bnk") {
                         so_bnk += 1;
                         if vi_du.len() < 3 {
                             vi_du.push(k);
                         }
+                    } else if la_uexp_thoai(&thap) {
+                        so_uexp_am += 1;
+                        if vi_du.len() < 3 {
+                            vi_du.push(k.clone());
+                        }
+                        uexp_thoai.insert(k, (i, m.clone()));
                     } else if la_uexp_am_thanh(&thap) {
                         so_uexp_am += 1;
                         if vi_du.len() < 3 {
-                            vi_du.push(k);
+                            vi_du.push(k.clone());
                         }
+                        uexp_am.insert(k, (i, m.clone()));
                     }
                 }
                 pak_doc.push(Some(pak));
@@ -279,6 +339,20 @@ pub fn quet_unreal_pak(
             Err(e) => {
                 pak_loi.push(format!("{ten_f}: {e:#}"));
                 pak_doc.push(None);
+            }
+        }
+    }
+
+    if am.is_empty() {
+        let nguon_uexp = if !uexp_thoai.is_empty() {
+            uexp_thoai
+        } else {
+            uexp_am
+        };
+        for (k, v) in nguon_uexp {
+            let ua = format!("{}.uasset", &k[..k.len() - 5]).to_lowercase();
+            if uasset_co.contains(&ua) {
+                am.insert(k, v);
             }
         }
     }
@@ -299,7 +373,7 @@ pub fn quet_unreal_pak(
         .map(|(k, (i, m))| (k, i, m))
         .collect();
     bao(&format!(
-        "Tìm thấy {} file âm thanh trong .pak – đang đo thời lượng...",
+        "Đang lọc & đo thời lượng {} ứng viên âm thanh trong .pak...",
         ds.len()
     ));
 
@@ -516,6 +590,12 @@ fn giai_ma_clip(game: &Path, c: &Clip, tam: &Path, khoa_aes: Option<[u8; 32]>) -
         })?;
         let bytes = pak.doc(muc).ok()?;
         let duoi = c.rel.rsplit('.').next().unwrap_or("wav").to_ascii_lowercase();
+        if duoi == "uexp" {
+            let ogg = viet_hoa_core::unreal_soundwave::trich_ogg(&bytes)?;
+            let p = tam.join("goc_sw.ogg");
+            std::fs::write(&p, ogg).ok()?;
+            return giai_ma(&p, tam);
+        }
         if duoi == "wem" {
             let (x, sr) = super::wem_giai_ma::giai_ma(&bytes).ok()?;
             let p = tam.join("goc_wem.wav");
@@ -527,6 +607,79 @@ fn giai_ma_clip(game: &Path, c: &Clip, tam: &Path, khoa_aes: Option<[u8; 32]>) -
         return giai_ma(&p, tam);
     }
     giai_ma(&game.join(&c.rel), tam)
+}
+
+/// Mã hóa WAV → OGG Vorbis rồi vá cặp `(.uasset, .uexp)` SoundWave gốc từ `.pak` vào `ra_dir`.
+fn ma_hoa_soundwave(
+    game: &Path,
+    wav: &Path,
+    c: &Clip,
+    ra_dir: &Path,
+    tang_db: f64,
+    khoa_aes: Option<[u8; 32]>,
+) -> bool {
+    let Some(pak_rel) = &c.pak else {
+        return false;
+    };
+    let ra_uexp = ra_dir.join(&c.rel);
+    if let Some(cha) = ra_uexp.parent() {
+        let _ = std::fs::create_dir_all(cha);
+    }
+    let ogg_tam = ra_uexp.with_extension("ogg.tam.ogg");
+    let mut l = Command::new(ffmpeg_bin("ffmpeg.exe"));
+    an(&mut l).args(["-y", "-v", "error", "-i"]).arg(wav);
+    if let Some(f) = crate::am_luong::loc_ffmpeg(tang_db) {
+        l.args(["-af", &f]);
+    }
+    l.args([
+        "-ar",
+        &c.sr.to_string(),
+        "-ac",
+        &c.kenh.clamp(1, 2).to_string(),
+        "-c:a",
+        "libvorbis",
+        "-q:a",
+        "5",
+    ])
+    .arg(&ogg_tam)
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    if !l.status().is_ok_and(|s| s.success()) {
+        let _ = std::fs::remove_file(&ogg_tam);
+        return false;
+    }
+    let Ok(ogg_moi) = std::fs::read(&ogg_tam) else {
+        let _ = std::fs::remove_file(&ogg_tam);
+        return false;
+    };
+    let _ = std::fs::remove_file(&ogg_tam);
+
+    let Ok(pak) = super::unreal_pak::Pak::mo_voi_khoa(&game.join(pak_rel), khoa_aes) else {
+        return false;
+    };
+    let tim_muc = |duong: &str| {
+        pak.tep.iter().find(|m| {
+            pak.day_du(m)
+                .replace('\\', "/")
+                .trim_start_matches("../")
+                .trim_start_matches('/')
+                .eq_ignore_ascii_case(duong)
+        })
+    };
+    let rel_uasset = format!("{}.uasset", &c.rel[..c.rel.len().saturating_sub(5)]);
+    let (Some(m_uexp), Some(m_uasset)) = (tim_muc(&c.rel), tim_muc(&rel_uasset)) else {
+        return false;
+    };
+    let (Ok(uexp_goc), Ok(uasset_goc)) = (pak.doc(m_uexp), pak.doc(m_uasset)) else {
+        return false;
+    };
+    let Ok((uasset_moi, uexp_moi)) =
+        viet_hoa_core::unreal_soundwave::thay_ogg_soundwave(&uasset_goc, &uexp_goc, &ogg_moi)
+    else {
+        return false;
+    };
+    std::fs::write(&ra_uexp, &uexp_moi).is_ok()
+        && std::fs::write(ra_dir.join(&rel_uasset), &uasset_moi).is_ok()
 }
 
 /// Giọng mẫu ~9–15 giây ghép từ chính các câu gốc của người nói (3–9 s trước, rồi 1,2–3 s / 9–14 s).
@@ -762,6 +915,8 @@ pub fn long_tieng(
             }
         }
     }
+    let khoa_aes = super::unreal_pak::doc_khoa_aes(&super::unreal::doc_khoa_aes_luu(game))
+        .unwrap_or(None);
     let tiep = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..6 {
@@ -776,7 +931,14 @@ pub fn long_tieng(
                     && ra.is_file()
                     && ra.metadata().and_then(|m| m.modified()).ok()
                         >= wav.metadata().and_then(|m| m.modified()).ok();
-                if moi || ma_hoa_lai(wav, c, &ra, tang_db) {
+                let ok = if moi {
+                    true
+                } else if c.rel.to_ascii_lowercase().ends_with(".uexp") {
+                    ma_hoa_soundwave(game, wav, c, &ra_dir, tang_db, khoa_aes)
+                } else {
+                    ma_hoa_lai(wav, c, &ra, tang_db)
+                };
+                if ok {
                     let n = xong.fetch_add(1, Ordering::Relaxed) + 1;
                     if n % 200 == 0 {
                         tien_do(n, viec_ff.len() + viec_wem.len(), " (mã hóa)");
