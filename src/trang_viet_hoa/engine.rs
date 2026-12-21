@@ -263,28 +263,32 @@ impl TrangVietHoa {
                         }
                         if let Some(paks_dir) = crate::viet_hoa::retoc::tim_iostore(&goc) {
                             let nhan = if crate::viet_hoa::retoc::co_san() {
-                                "Giải nén UE5 IoStore (.utoc/.ucas) bằng retoc..."
+                                "Giải nén chữ UE5 IoStore (retoc – chỉ Localization)..."
                             } else {
-                                "Tải retoc & giải nén UE5 IoStore (.utoc/.ucas)..."
+                                "Tải retoc & giải nén chữ UE5 IoStore (chỉ Localization)..."
                             };
                             if ui.button(nhan).clicked() {
                                 if let Some(ra) = rfd::FileDialog::new()
-                                    .set_title("Chọn thư mục chứa file giải nén từ IoStore")
+                                    .set_title("Chọn thư mục chứa file chữ giải nén từ IoStore")
                                     .pick_folder()
                                 {
                                     let khoa = self.eng_aes.clone();
                                     let tt = self.tt.clone();
+                                    let dung = self.dung.clone();
+                                    dung.store(false, std::sync::atomic::Ordering::Relaxed);
                                     let o_tam = Arc::new(Mutex::new(()));
                                     chay_nen(&tt, o_tam, "Đang chạy retoc (UE5 IoStore)", move |_, bc| {
                                         crate::viet_hoa::retoc::giai_nen_iostore(
                                             &paks_dir,
                                             &ra,
                                             Some(&khoa),
+                                            Some("Localization"),
+                                            &dung,
                                             &|s| bc.bao(s),
                                         )
                                         .map_err(|e| format!("{e:#}"))?;
                                         Ok(format!(
-                                            "Đã giải nén IoStore vào {}. Bạn có thể mở thư mục đó để xem/dịch tài nguyên.",
+                                            "Đã giải nén phần Localization từ IoStore vào {}. Bạn có thể mở thư mục đó trong tab Dò file chữ để dịch.",
                                             ra.display()
                                         ))
                                     });

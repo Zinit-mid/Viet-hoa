@@ -90,22 +90,49 @@ pub fn tai(bao: &dyn Fn(&str)) -> Result<PathBuf> {
 }
 
 /// Giải nén IoStore (`.utoc`/`.ucas`) trong `thu_muc_paks` sang thư mục `ra` bằng `retoc to-legacy`.
+/// `bo_loc`: nếu có (vd `Some("Localization")`), chỉ giải nén các đường dẫn khớp để tránh bung cả game hàng chục GB.
 pub fn giai_nen_iostore(
     thu_muc_paks: &Path,
     ra: &Path,
     khoa_aes: Option<&str>,
+    bo_loc: Option<&str>,
+    dung: &std::sync::atomic::AtomicBool,
     bao: &dyn Fn(&str),
 ) -> Result<()> {
     let exe = tai(bao)?;
     fs::create_dir_all(ra)?;
-    bao("Đang chạy retoc to-legacy (giải nén IoStore)...");
+    bao(&format!(
+        "Đang chạy retoc to-legacy{}...",
+        bo_loc
+            .map(|f| format!(" (lọc: {f})"))
+            .unwrap_or_else(|| " (toàn bộ IoStore)".into())
+    ));
     let mut cmd = Command::new(&exe);
     cmd.creation_flags(CREATE_NO_WINDOW);
     if let Some(k) = khoa_aes.map(str::trim).filter(|s| !s.is_empty()) {
         cmd.arg("--aes-key").arg(k);
     }
-    cmd.arg("to-legacy").arg(thu_muc_paks).arg(ra);
-    let out = cmd.output().context("chạy retoc.exe")?;
+    cmd.arg("to-legacy");
+    if let Some(f) = bo_loc.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.arg("--filter").arg(f);
+    }
+    cmd.arg(thu_muc_paks)
+        .arg(ra)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().context("chạy retoc.exe")?;
+    loop {
+        if dung.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("đã dừng retoc");
+        }
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let out = child.wait_with_output().context("đọc kết quả retoc.exe")?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let msg = err.trim();
