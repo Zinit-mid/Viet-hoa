@@ -81,9 +81,13 @@ pub fn tim_mau(goc: &[PathBuf]) -> Option<PathBuf> {
                     quet(&p, sau - 1, trong_wav || ten == "wav", tot);
                 }
             } else if trong_wav && ten.ends_with(".wav") {
-                if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
-                    if tot.as_ref().is_none_or(|(c, _)| t > *c) {
-                        *tot = Some((t, p));
+                if let Ok(meta) = e.metadata() {
+                    if meta.len() >= 2048 {
+                        if let Ok(t) = meta.modified() {
+                            if tot.as_ref().is_none_or(|(c, _)| t > *c) {
+                                *tot = Some((t, p));
+                            }
+                        }
                     }
                 }
             }
@@ -153,9 +157,13 @@ pub fn ve(
                 .clicked()
         {
             tb = Some(match tim_mau(noi_mau) {
-                None => "Chưa có câu nào đã lồng để nghe thử – bấm lồng thử trước.".to_string(),
+                None => "Chưa có câu nào đã lồng để nghe thử – bấm Lồng tiếng trước.".to_string(),
                 Some(p) => match nghe_thu(&p, nen_db + *db) {
-                    Ok(()) => String::new(),
+                    Ok(()) => format!(
+                        "Đang phát thử câu đã lồng ({}) ở mức {:+.0} dB.",
+                        p.file_name().unwrap_or_default().to_string_lossy(),
+                        *db
+                    ),
                     Err(e) => format!("Không phát được: {e}"),
                 },
             });

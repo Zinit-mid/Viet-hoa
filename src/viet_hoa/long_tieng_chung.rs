@@ -167,13 +167,18 @@ fn duoi_pak_hop_le(duong: &str) -> bool {
     DUOI_PAK.iter().any(|x| *x == d)
 }
 
-/// Kiểm tra đường dẫn nằm trong thư mục bản địa hóa `/l10n/<mã>/` không phải tiếng Anh
-/// (vd `/l10n/fr/`, `/l10n/de/`, `/l10n/es/`, `/l10n/it/`, `/l10n/ru/`, `/l10n/ja/`, `/l10n/zh/`...).
+/// Kiểm tra đường dẫn nằm trong thư mục bản địa hóa `/l10n/<mã>/` thuộc ngôn ngữ không phải tiếng Anh.
+/// Giữ lại `en`, `en-*`, `int` (International của Unreal), `english` và các thư mục không phải mã ngôn ngữ.
 fn la_l10n_khong_phai_anh(thap: &str) -> bool {
+    const KHAC: [&str; 17] = [
+        "fr", "de", "es", "it", "ru", "ja", "zh", "ko", "pt", "pl", "tr", "ar", "th", "nl", "sv",
+        "cs", "hu",
+    ];
     if let Some(pos) = thap.find("/l10n/") {
         let sau = &thap[pos + 6..];
         let ma = sau.split('/').next().unwrap_or("");
-        if !ma.is_empty() && ma != "en" && !ma.starts_with("en-") && !ma.starts_with("en_") {
+        let goc = ma.split(['-', '_']).next().unwrap_or("");
+        if KHAC.contains(&goc) {
             return true;
         }
     }
@@ -1453,6 +1458,9 @@ pub fn cai(game: &Path, lv: &Path) -> Result<usize> {
                     .map_err(|e| anyhow!("{e}"))?
                     .to_string_lossy()
                     .replace('\\', "/");
+                if la_l10n_khong_phai_anh(&rel.to_lowercase()) {
+                    continue;
+                }
                 g.tep.insert(rel, std::fs::read(&p)?);
                 n += 1;
             }
