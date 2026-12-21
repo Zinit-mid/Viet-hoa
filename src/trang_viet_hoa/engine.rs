@@ -196,6 +196,12 @@ impl TrangVietHoa {
                     .filter(|gm| unreal::nhan_dang(&gm.thu_muc).is_some())
                     .map(|gm| gm.thu_muc.clone());
                 if let Some(goc) = goc_ue {
+                    if self.eng_aes.is_empty() {
+                        let da_luu = unreal::doc_khoa_aes_luu(&goc);
+                        if !da_luu.is_empty() {
+                            self.eng_aes = da_luu;
+                        }
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Khóa AES (nếu pak mã hóa):");
                         ui.add(
@@ -208,6 +214,52 @@ impl TrangVietHoa {
                         if ui.button("Lưu khóa & thử đọc lại").clicked() {
                             unreal::luu_khoa_aes(&goc, &self.eng_aes);
                             self.eng_mo_lai = true;
+                        }
+                        if ui
+                            .add_enabled(
+                                !ban,
+                                egui::Button::new("Tự tìm khóa AES từ file .exe"),
+                            )
+                            .on_hover_text("Quét file *-Win64-Shipping.exe của game để tự tìm và kiểm chứng khóa AES-256")
+                            .clicked()
+                        {
+                            let goc2 = goc.clone();
+                            let tt = self.tt.clone();
+                            let o_tam = Arc::new(Mutex::new(()));
+                            chay_nen(&tt, o_tam, "Đang tìm khóa AES trong .exe", move |_, bc| {
+                                let paks = unreal::nhan_dang(&goc2)
+                                    .ok_or_else(|| "không thấy file .pak nào trong thư mục game".to_string())?;
+                                let pak_ma_hoa = paks
+                                    .iter()
+                                    .find(|p| {
+                                        viet_hoa_core::unreal_pak::Pak::khoi_chi_muc_ma_hoa(p)
+                                            .ok()
+                                            .flatten()
+                                            .is_some()
+                                    })
+                                    .cloned()
+                                    .ok_or_else(|| "không thấy file .pak nào bị mã hóa chỉ mục".to_string())?;
+                                let exes = viet_hoa_core::unreal_aes::tim_file_exe_game(&goc2);
+                                if exes.is_empty() {
+                                    return Err("không tìm thấy file *-Win64-Shipping.exe trong thư mục game".into());
+                                }
+                                for exe in &exes {
+                                    if let Some(k) = viet_hoa_core::unreal_aes::tim_khoa_aes_trong_exe(
+                                        exe,
+                                        &pak_ma_hoa,
+                                        &|s| bc.bao(s),
+                                    )
+                                    .map_err(|e| format!("{e:#}"))?
+                                    {
+                                        let hex = viet_hoa_core::unreal_aes::dinh_dang_khoa(&k);
+                                        unreal::luu_khoa_aes(&goc2, &hex);
+                                        return Ok(format!(
+                                            "Đã tìm thấy và lưu khóa AES: {hex}. Bấm \"Lưu khóa & thử đọc lại\" để nạp chữ game ngay!"
+                                        ));
+                                    }
+                                }
+                                Err("Không tìm thấy khóa AES tĩnh trong file .exe (có thể file .exe bị bảo vệ/nén). Hãy dán khóa AES từ cộng đồng FModel/Gildor vào ô trên.".into())
+                            });
                         }
                         if let Some(paks_dir) = crate::viet_hoa::retoc::tim_iostore(&goc) {
                             let nhan = if crate::viet_hoa::retoc::co_san() {

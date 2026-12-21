@@ -301,6 +301,23 @@ impl Pak {
         Self::mo_voi_khoa(duong, None)
     }
 
+    /// Đọc 16 byte đầu tiên của chỉ mục `.pak` bị mã hóa (dùng để kiểm chứng nhanh khóa AES-256).
+    /// Trả về `Ok(None)` nếu `.pak` không mã hóa chỉ mục.
+    pub fn khoi_chi_muc_ma_hoa(duong: &Path) -> Result<Option<[u8; 16]>> {
+        let mut f = File::open(duong).with_context(|| format!("mở {}", duong.display()))?;
+        let c = doc_chan(&mut f)?;
+        if !c.ma_hoa {
+            return Ok(None);
+        }
+        if c.co_chi_muc < 16 || c.co_chi_muc > CHI_MUC_TOI_DA {
+            bail!("chỉ mục pak có kích thước lạ ({})", c.co_chi_muc);
+        }
+        f.seek(SeekFrom::Start(c.vi_tri_chi_muc))?;
+        let mut khoi = [0u8; 16];
+        f.read_exact(&mut khoi).context("đọc khối đầu chỉ mục pak")?;
+        Ok(Some(khoi))
+    }
+
     pub fn mo_voi_khoa(duong: &Path, khoa: Option<[u8; 32]>) -> Result<Pak> {
         let mut f = File::open(duong).with_context(|| format!("mở {}", duong.display()))?;
         let c = doc_chan(&mut f)?;
