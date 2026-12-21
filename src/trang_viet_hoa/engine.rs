@@ -196,12 +196,6 @@ impl TrangVietHoa {
                     .filter(|gm| unreal::nhan_dang(&gm.thu_muc).is_some())
                     .map(|gm| gm.thu_muc.clone());
                 if let Some(goc) = goc_ue {
-                    if self.eng_aes.is_empty() {
-                        let da_luu = unreal::doc_khoa_aes_luu(&goc);
-                        if !da_luu.is_empty() {
-                            self.eng_aes = da_luu;
-                        }
-                    }
                     ui.horizontal(|ui| {
                         ui.label("Khóa AES (nếu pak mã hóa):");
                         ui.add(
@@ -209,6 +203,10 @@ impl TrangVietHoa {
                                 .hint_text("0x... (64 ký tự hex, để trống nếu không mã hóa)")
                                 .desired_width(340.0),
                         );
+                        if !self.eng_aes.is_empty() && ui.button("Xóa").clicked() {
+                            self.eng_aes.clear();
+                            unreal::luu_khoa_aes(&goc, "");
+                        }
                     });
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Lưu khóa & thử đọc lại").clicked() {
