@@ -23,6 +23,7 @@ struct Tt {
     loi: bool,
     tien: f32,
     clips: Vec<lt::Clip>,
+    gan_moi: Option<HashMap<String, String>>,
 }
 
 struct Bao(Arc<Mutex<Tt>>);
@@ -368,31 +369,66 @@ impl TrangLongTieng {
             self.kho_so = so;
             self.kho = clone_giong::liet_ke();
         }
+        if let Some(gm) = self.tt.lock().unwrap().gan_moi.take() {
+            self.gan = gm;
+        }
         the(ui, "3. GIỌNG TỪNG NGƯỜI", |ui| {
-            self.them.nut(ui);
-            let mut dem: HashMap<String, usize> = HashMap::new();
-            for c in self
-                .tt
-                .lock()
-                .unwrap()
-                .clips
-                .iter()
-                .filter(|c| c.vi.is_some())
-            {
-                *dem.entry(c.nguoi.clone()).or_default() += 1;
+            ui.horizontal_wrapped(|ui| {
+                self.them.nut(ui);
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "long_tieng",
+                    "Tự chia giọng theo giới tính & độ tuổi",
+                    "Đang chia",
+                    crate::kieu::XANH_BIEN,
+                    !ban && so_clip > 0 && !self.kho.is_empty(),
+                ) {
+                    let (dir, lv2) = (g.thu_muc.clone(), lv.clone());
+                    self.nen("Đang tự chia giọng", move |tt, dung| {
+                        let clips = tt.lock().unwrap().clips.clone();
+                        let t2 = tt.clone();
+                        let gan = lt::tu_chia_giong(&dir, &lv2, &clips, dung, &move |s| {
+                            t2.lock().unwrap().thong_bao = s.to_string();
+                        })?;
+                        let _ = std::fs::create_dir_all(&lv2);
+                        let _ = std::fs::write(
+                            lv2.join("gan.json"),
+                            serde_json::to_vec(&gan).unwrap_or_default(),
+                        );
+                        let n = gan.len();
+                        tt.lock().unwrap().gan_moi = Some(gan);
+                        Ok(format!(
+                            "Đã tự chia giọng từ kho cho {n} nhân vật (theo giới tính, độ tuổi & cao độ F0 giọng gốc)."
+                        ))
+                    });
+                }
+            });
+            let mut dem: HashMap<String, (usize, usize)> = HashMap::new();
+            for c in self.tt.lock().unwrap().clips.iter() {
+                let e = dem.entry(c.nguoi.clone()).or_default();
+                e.0 += 1;
+                if c.vi.is_some() {
+                    e.1 += 1;
+                }
             }
-            let mut ds: Vec<(String, usize)> = dem.into_iter().collect();
-            ds.sort_by_key(|(n, k)| (std::cmp::Reverse(*k), n.clone()));
+            let mut ds: Vec<(String, usize, usize)> =
+                dem.into_iter().map(|(n, (t, v))| (n, t, v)).collect();
+            ds.sort_by_key(|(n, t, v)| (std::cmp::Reverse(*v), std::cmp::Reverse(*t), n.clone()));
             if ds.is_empty() {
-                ui.label(RichText::new("Chưa có người nói nào có câu tiếng Việt.").weak());
+                ui.label(RichText::new("Chưa có người nói nào — bấm Quét file âm thanh trước.").weak());
             }
             let mut doi = false;
             egui::ScrollArea::vertical()
                 .max_height(200.0)
                 .show(ui, |ui| {
-                    for (ng, k) in ds.iter().take(40) {
+                    for (ng, tong_c, vi_c) in ds.iter().take(60) {
                         ui.horizontal(|ui| {
-                            ui.label(format!("{ng} ({k} câu)"));
+                            let nhan = if *vi_c > 0 {
+                                format!("{ng} ({vi_c}/{tong_c} câu)")
+                            } else {
+                                format!("{ng} ({tong_c} file)")
+                            };
+                            ui.label(nhan);
                             let hien = self
                                 .gan
                                 .get(ng)
@@ -431,7 +467,7 @@ impl TrangLongTieng {
                     serde_json::to_vec(&self.gan).unwrap_or_default(),
                 );
             }
-            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Mặc định app nhái chính giọng gốc của người đó.").small().weak());
+            ui.label(RichText::new("Kho giọng: tạo ở mục Clone giọng. Bấm \"Tự chia giọng theo giới tính & độ tuổi\" để tự gán, hoặc chỉnh tay từng người.").small().weak());
         });
 
         the(ui, "4. LỒNG TIẾNG VÀ CÀI", |ui| {

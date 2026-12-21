@@ -1067,6 +1067,92 @@ pub fn go(game: &Path, lv: &Path) -> Result<usize> {
     Ok(n)
 }
 
+/// Tự phân loại kho giọng mẫu (tên file + cao độ F0 thật) và đo cao độ F0 giọng gốc từng nhân vật
+/// trong game để chia giọng phù hợp giới tính, độ tuổi và ít trùng giọng nhất.
+pub fn tu_chia_giong(
+    game: &Path,
+    lv: &Path,
+    clips: &[Clip],
+    dung: &AtomicBool,
+    bao: &dyn Fn(&str),
+) -> Result<HashMap<String, String>> {
+    use viet_hoa_core::chia_giong as cg;
+
+    let mut tep_kho = super::clone_giong::liet_ke_chinh();
+    if tep_kho.is_empty() {
+        tep_kho = super::clone_giong::liet_ke();
+    }
+    if tep_kho.is_empty() {
+        bail!("Kho giọng đang trống — hãy tạo hoặc thêm giọng mẫu ở mục Clone giọng trước");
+    }
+    let thu_kho = super::clone_giong::kho_giong();
+    bao(&format!("Đang đo cao độ {} mẫu trong kho giọng...", tep_kho.len()));
+    let mut ho_so_kho = Vec::with_capacity(tep_kho.len());
+    for f in &tep_kho {
+        if dung.load(Ordering::Relaxed) {
+            bail!("đã dừng");
+        }
+        let f0 = std::fs::read(thu_kho.join(f))
+            .ok()
+            .and_then(|b| wwise::doc_wav(&b).ok())
+            .and_then(|(x, sr)| super::cd_giong::cao_do(&x, sr));
+        ho_so_kho.push(cg::phan_loai_giong(f, f0));
+    }
+
+    // Gom danh sách nhân vật (ưu tiên người có nhiều câu trước)
+    let mut theo_nguoi: HashMap<String, Vec<&Clip>> = HashMap::new();
+    for c in clips {
+        theo_nguoi.entry(c.nguoi.clone()).or_default().push(c);
+    }
+    let mut ds_nguoi: Vec<(String, Vec<&Clip>)> = theo_nguoi.into_iter().collect();
+    ds_nguoi.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+    if ds_nguoi.is_empty() {
+        bail!("Chưa có nhân vật nào — hãy bấm Quét file âm thanh trước");
+    }
+
+    let khoa_aes = super::unreal_pak::doc_khoa_aes(&super::unreal::doc_khoa_aes_luu(game))
+        .unwrap_or(None);
+    let tam = lv.join("tam_chia_giong");
+    let _ = std::fs::create_dir_all(&tam);
+
+    let mut ho_so_nv = Vec::with_capacity(ds_nguoi.len());
+    let tong = ds_nguoi.len();
+    for (idx, (ten, cs)) in ds_nguoi.into_iter().enumerate() {
+        if dung.load(Ordering::Relaxed) {
+            let _ = std::fs::remove_dir_all(&tam);
+            bail!("đã dừng");
+        }
+        if idx % 5 == 0 {
+            bao(&format!("Đang phân tích giọng gốc nhân vật ({}/{tong})...", idx + 1));
+        }
+        // Chọn tối đa 3 clip dài 1.5–9s để đo cao độ F0 giọng thật của nhân vật
+        let mut chon: Vec<&Clip> = cs
+            .iter()
+            .copied()
+            .filter(|c| (1.5..=9.0).contains(&c.giay))
+            .collect();
+        chon.sort_by(|a, b| b.giay.total_cmp(&a.giay));
+        if chon.is_empty() {
+            chon = cs.into_iter().take(2).collect();
+        }
+        let mut f0s = Vec::new();
+        for c in chon.into_iter().take(3) {
+            if let Some(x) = giai_ma_clip(game, c, &tam, khoa_aes) {
+                if let Some(hz) = super::cd_giong::cao_do(&x, 48000) {
+                    f0s.push(hz);
+                }
+            }
+        }
+        f0s.sort_by(|a, b| a.total_cmp(b));
+        let f0 = f0s.get(f0s.len() / 2).copied();
+        ho_so_nv.push(cg::phan_loai_nhan_vat(&ten, f0));
+    }
+    let _ = std::fs::remove_dir_all(&tam);
+
+    let kq = cg::chia_giong_tu_dong(&ho_so_kho, &ho_so_nv);
+    Ok(kq.into_iter().collect())
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

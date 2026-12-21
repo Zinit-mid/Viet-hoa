@@ -1,5 +1,6 @@
 //! Lõi thuần Rust (chạy kiểm thử trên mọi hệ điều hành) cho Việt Hóa.
 
+pub mod chia_giong;
 pub mod godot_pck;
 pub mod unreal_pak;
 pub mod unreal_soundwave;
