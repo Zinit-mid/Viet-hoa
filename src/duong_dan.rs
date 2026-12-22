@@ -248,6 +248,104 @@ pub fn desktop() -> PathBuf {
     du_lieu()
 }
 
+/// Kiểm tra đường dẫn có nằm trên ổ C: (kể cả dạng `\\?\C:\...`) hay không.
+pub fn la_o_c(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let t = s.trim();
+    let t = t.strip_prefix(r"\\?\").unwrap_or(t);
+    let bytes = t.as_bytes();
+    bytes.len() >= 2 && bytes[0].eq_ignore_ascii_case(&b'c') && bytes[1] == b':'
+}
+
+/// Thư mục mở mặc định cho hộp thoại xuất/giải nén: ưu tiên ổ không phải C: (vd `D:\Việt hóa`).
+pub fn thu_muc_xuat_mac_dinh() -> PathBuf {
+    let g = goc();
+    if !la_o_c(g) && g.is_dir() {
+        return g.to_path_buf();
+    }
+    for o in [r"D:\", r"E:\", r"F:\"] {
+        let p = Path::new(o);
+        if p.is_dir() {
+            return p.to_path_buf();
+        }
+    }
+    du_lieu()
+}
+
+/// Kiểm tra đường dẫn xuất/giải nén trước khi chạy:
+/// - Nếu không nằm trên ổ C: → trả về `Some(p)`.
+/// - Nếu `chan_han = true` (giải nén dữ liệu lớn như retoc / UnityPy) → hiện hộp thoại chặn hẳn và trả về `None`.
+/// - Nếu `chan_han = false` (xuất file/thư mục thông thường) → hiện hộp thoại cảnh báo Yes/No cho người dùng xác nhận.
+pub fn kiem_tra_dich_o_c(p: PathBuf, chan_han: bool, mo_ta: &str) -> Option<PathBuf> {
+    if !la_o_c(&p) {
+        return Some(p);
+    }
+    if chan_han {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Không cho phép giải nén ra ổ C:")
+            .set_description(format!(
+                "Thư mục bạn chọn nằm trên ổ C:\n{}\n\n\
+                 {} có thể tạo ra rất nhiều dữ liệu (hàng GB) làm đầy ổ C:.\n\
+                 Vui lòng chọn một thư mục trên ổ D:, E: hoặc ổ khác!",
+                p.display(),
+                mo_ta
+            ))
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+        return None;
+    }
+    let chon = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Cảnh báo: đích xuất nằm trên ổ C:")
+        .set_description(format!(
+            "Đường dẫn bạn chọn nằm trên ổ C:\n{}\n\n\
+             {} có thể làm đầy ổ C: (và mất dữ liệu nếu cài lại Windows).\n\
+             Nên chọn thư mục ở ổ D: hoặc E:.\n\n\
+             Bạn vẫn muốn lưu vào ổ C: chứ?",
+            p.display(),
+            mo_ta
+        ))
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    matches!(chon, rfd::MessageDialogResult::Yes).then_some(p)
+}
+
+/// Hộp thoại chọn thư mục xuất/giải nén có mặc định tránh ổ C: và kiểm tra ổ C:.
+pub fn chon_thu_muc_xuat(
+    tieu_de: &str,
+    thu_muc_dau: Option<&Path>,
+    chan_o_c: bool,
+    mo_ta: &str,
+) -> Option<PathBuf> {
+    let mac_dinh = thu_muc_dau
+        .filter(|d| !la_o_c(d) && d.is_dir())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(thu_muc_xuat_mac_dinh);
+    let p = rfd::FileDialog::new()
+        .set_title(tieu_de)
+        .set_directory(mac_dinh)
+        .pick_folder()?;
+    kiem_tra_dich_o_c(p, chan_o_c, mo_ta)
+}
+
+/// Hộp thoại lưu file có mặc định tránh ổ C: và cảnh báo nếu chọn lưu trên ổ C:.
+pub fn chon_file_luu(
+    tieu_de: &str,
+    ten_file: &str,
+    bo_loc: (&str, &[&str]),
+    chan_o_c: bool,
+    mo_ta: &str,
+) -> Option<PathBuf> {
+    let p = rfd::FileDialog::new()
+        .set_title(tieu_de)
+        .set_directory(thu_muc_xuat_mac_dinh())
+        .set_file_name(ten_file)
+        .add_filter(bo_loc.0, bo_loc.1)
+        .save_file()?;
+    kiem_tra_dich_o_c(p, chan_o_c, mo_ta)
+}
+
 /// Ghi file an toàn: ghi .tam rồi đổi tên.
 pub fn ghi_file(duong: &Path, noi_dung: &[u8]) -> std::io::Result<()> {
     if let Some(cha) = duong.parent() {

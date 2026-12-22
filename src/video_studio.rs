@@ -468,11 +468,13 @@ impl Studio {
     fn start(&self, files: Vec<Cat>, sub: Option<PathBuf>, merge: bool) {
         let ext = if self.mp4 { "mp4" } else { "mkv" };
         let name = format!("video.{ext}");
-        let Some(out) = rfd::FileDialog::new()
-            .set_file_name(&name)
-            .add_filter("Video", &[ext])
-            .save_file()
-        else {
+        let Some(out) = crate::duong_dan::chon_file_luu(
+            "Lưu video xuất (nên chọn ổ D: / E:)",
+            &name,
+            ("Video", &[ext]),
+            false,
+            "Xuất file video",
+        ) else {
             return;
         };
         if out.exists()
@@ -515,7 +517,12 @@ impl Studio {
 
     /// Mỗi đoạn thành một file riêng `<tên>_doan<N>.<đuôi>` trong thư mục người dùng chọn.
     fn xuat_tung_doan(&self, ds: Vec<Cat>) {
-        let Some(thu_muc) = rfd::FileDialog::new().pick_folder() else {
+        let Some(thu_muc) = crate::duong_dan::chon_thu_muc_xuat(
+            "Chọn thư mục xuất từng đoạn video (nên chọn ổ D: / E:)",
+            None,
+            false,
+            "Xuất từng đoạn video",
+        ) else {
             return;
         };
         let ext = if self.mp4 { "mp4" } else { "mkv" };

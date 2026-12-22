@@ -266,10 +266,12 @@ impl TrangVietHoa {
                                 "Tải retoc & giải nén chữ UE5 IoStore (chỉ Localization)..."
                             };
                             if ui.button(nhan).clicked() {
-                                if let Some(ra) = rfd::FileDialog::new()
-                                    .set_title("Chọn thư mục chứa file chữ giải nén từ IoStore")
-                                    .pick_folder()
-                                {
+                                if let Some(ra) = crate::duong_dan::chon_thu_muc_xuat(
+                                    "Chọn thư mục chứa file chữ giải nén từ IoStore (ổ D: / E:)",
+                                    None,
+                                    true,
+                                    "Giải nén UE5 IoStore (retoc)",
+                                ) {
                                     let khoa = self.eng_aes.clone();
                                     let tt = self.tt.clone();
                                     let dung = self.dung.clone();

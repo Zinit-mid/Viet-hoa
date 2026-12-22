@@ -264,7 +264,12 @@ impl TrangBoChu {
                     .add_enabled(!ban, egui::Button::new("Xuất ra thư mục..."))
                     .clicked()
                 {
-                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(d) = crate::duong_dan::chon_thu_muc_xuat(
+                        "Chọn thư mục xuất bộ chữ (nên chọn ổ D: / E:)",
+                        None,
+                        false,
+                        "Xuất bộ chữ",
+                    ) {
                         let (goc, b) = (goc.to_path_buf(), b.clone());
                         self.nen(ui.ctx(), "Đang xuất...", move |_, _| {
                             let ra = bc::xuat(&goc, &b, &d)?;
@@ -296,7 +301,12 @@ impl TrangBoChu {
                     .add_enabled(!ban, egui::Button::new("Xuất font ra thư mục..."))
                     .clicked()
                 {
-                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(d) = crate::duong_dan::chon_thu_muc_xuat(
+                        "Chọn thư mục xuất font (nên chọn ổ D: / E:)",
+                        None,
+                        false,
+                        "Xuất font",
+                    ) {
                         let (goc, f) = (goc.to_path_buf(), self.fonts[self.font_chon].clone());
                         self.nen(ui.ctx(), "Đang xuất...", move |_, _| {
                             let ra = bc::xuat_font(&goc, &f, &d)?;
@@ -393,7 +403,12 @@ impl TrangBoChu {
                 .add_enabled(!ban && du, egui::Button::new("Chạy và lưu ra thư mục..."))
                 .clicked()
             {
-                if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                if let Some(d) = crate::duong_dan::chon_thu_muc_xuat(
+                    "Chọn thư mục lưu kết quả bộ chữ / font (nên chọn ổ D: / E:)",
+                    None,
+                    false,
+                    "Xuất font / bộ chữ",
+                ) {
                     let vao = self.file_vao.clone().or(font_tao).unwrap_or_default();
                     let ten = vao
                         .file_stem()

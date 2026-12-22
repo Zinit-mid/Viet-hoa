@@ -759,11 +759,12 @@ impl TrangVietHoa {
                             .color(crate::kieu::CHU_PHU),
                     );
                     if ui.button("Chọn thư mục...").clicked() {
-                        if let Some(p) = rfd::FileDialog::new()
-                            .set_title("Chọn thư mục xuất mod")
-                            .set_directory(&dich_hien_tai)
-                            .pick_folder()
-                        {
+                        if let Some(p) = duong_dan::chon_thu_muc_xuat(
+                            "Chọn thư mục xuất mod (nên chọn ổ D: / E:)",
+                            Some(&dich_hien_tai),
+                            false,
+                            "Xuất mod Việt hóa",
+                        ) {
                             self.cd_mod_ra = Some(p);
                         }
                     }
@@ -1143,7 +1144,12 @@ impl TrangVietHoa {
                 });
             }
             Some("sao_luu") => {
-                if let Some(dich) = rfd::FileDialog::new().set_title("Chọn thư mục để sao lưu lồng tiếng").pick_folder() {
+                if let Some(dich) = duong_dan::chon_thu_muc_xuat(
+                    "Chọn thư mục để sao lưu lồng tiếng (nên chọn ổ D: / E:)",
+                    None,
+                    false,
+                    "Sao lưu lồng tiếng",
+                ) {
                     self.chay_cd("Đang sao lưu lồng tiếng", move |cd, bc| {
                         let lv = crate::viet_hoa::tomb_raider::thu_muc_lam_viec(&cd.thu_muc_game);
                         let ra = dich.join("SaoLuu_LongTieng");
@@ -1197,11 +1203,12 @@ impl TrangVietHoa {
             }
             Some("xuat_thu_muc") => {
                 let (chu, long) = (self.xuat_chu, self.xuat_long);
-                if let Some(dich) = rfd::FileDialog::new()
-                    .set_title("Chọn thư mục để xuất gói")
-                    .set_directory(duong_dan::desktop())
-                    .pick_folder()
-                {
+                if let Some(dich) = duong_dan::chon_thu_muc_xuat(
+                    "Chọn thư mục để xuất gói (nên chọn ổ D: / E:)",
+                    None,
+                    false,
+                    "Xuất gói Việt hóa / lồng tiếng",
+                ) {
                     self.chay_cd("Đang xuất gói ra thư mục", move |cd, bc| {
                         xuat_ra_thu_muc(cd, &dich, chu, long, bc)
                     });

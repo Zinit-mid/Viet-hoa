@@ -248,13 +248,13 @@ impl TrangSaoLuu {
                 crate::kieu::XANH_BIEN,
                 !ban && !chon.is_empty(),
             ) {
-                if let Some(ra) = rfd::FileDialog::new()
-                    .set_title("Lưu gói sao lưu Việt hóa (nên để USB / ổ khác)")
-                    .set_directory(duong_dan::desktop())
-                    .set_file_name("VietHoa_SaoLuu.zip")
-                    .add_filter("Gói zip", &["zip"])
-                    .save_file()
-                {
+                if let Some(ra) = duong_dan::chon_file_luu(
+                    "Lưu gói sao lưu Việt hóa (nên để USB / ổ D:, E:)",
+                    "VietHoa_SaoLuu.zip",
+                    ("Gói zip", &["zip"]),
+                    false,
+                    "Xuất gói sao lưu Việt hóa",
+                ) {
                     self.chay("Đang sao lưu Việt hóa", move |bao, dung| {
                         let games = game_tim_thay();
                         let kk = sl::xuat(

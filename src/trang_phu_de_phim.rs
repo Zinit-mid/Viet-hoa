@@ -836,10 +836,12 @@ impl TrangPhuDePhim {
                 .clicked()
             {
                 if let (Some(v), Some(s)) = (&phim, &srt) {
-                    if let Some(d) = rfd::FileDialog::new()
-                        .set_title("Chọn thư mục để xuất phim")
-                        .pick_folder()
-                    {
+                    if let Some(d) = duong_dan::chon_thu_muc_xuat(
+                        "Chọn thư mục để xuất phim (nên chọn ổ D: / E:)",
+                        None,
+                        false,
+                        "Xuất phim ghép phụ đề",
+                    ) {
                         self.studio.xuat_nhanh(v, s, d);
                     }
                 }
@@ -993,10 +995,12 @@ impl TrangPhuDePhim {
                         .clicked()
                     {
                         if let Some(p) = &phim_tm {
-                            if let Some(d) = rfd::FileDialog::new()
-                                .set_title("Chọn thư mục để xuất phim thuyết minh")
-                                .pick_folder()
-                            {
+                            if let Some(d) = duong_dan::chon_thu_muc_xuat(
+                                "Chọn thư mục để xuất phim thuyết minh (nên chọn ổ D: / E:)",
+                                None,
+                                false,
+                                "Xuất phim thuyết minh",
+                            ) {
                                 match srt.as_ref().filter(|s| s.is_file()) {
                                     Some(s) => {
                                         self.studio.xuat_nhanh(p, s, d);

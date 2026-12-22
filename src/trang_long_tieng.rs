@@ -387,12 +387,13 @@ impl TrangLongTieng {
                             .unwrap()
                             .to_string_lossy()
                     );
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("CSV", &["csv"])
-                        .set_directory(duong_dan::desktop())
-                        .set_file_name(&ten_csv)
-                        .save_file()
-                    {
+                    if let Some(p) = duong_dan::chon_file_luu(
+                        "Xuất bảng lồng tiếng (.csv)",
+                        &ten_csv,
+                        ("CSV", &["csv"]),
+                        false,
+                        "Xuất file CSV lồng tiếng",
+                    ) {
                         let r = lt::xuat_csv(&self.tt.lock().unwrap().clips, &p);
                         self.tt.lock().unwrap().thong_bao = match r {
                             Ok(n) => {

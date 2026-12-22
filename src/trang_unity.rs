@@ -653,10 +653,12 @@ impl TrangUnity {
                 }
             }
             Some("unitypy") => {
-                if let Some(ra) = rfd::FileDialog::new()
-                    .set_title("Chọn thư mục chứa TextAsset trích từ UnityPy")
-                    .pick_folder()
-                {
+                if let Some(ra) = crate::duong_dan::chon_thu_muc_xuat(
+                    "Chọn thư mục chứa TextAsset trích từ UnityPy (ổ D: / E:)",
+                    None,
+                    true,
+                    "Trích TextAsset (UnityPy)",
+                ) {
                     self.nen(&ctx, "Đang trích TextAsset (UnityPy)...", move |v, bc| {
                         let n = u::trich_unitypy(&v.game.thu_muc, &ra, &|s| bc.bao(s))?;
                         Ok(format!("Đã trích {n} file TextAsset vào {}.", ra.display()))
