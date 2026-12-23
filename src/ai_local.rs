@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::cau_hinh;
+use crate::duong_dan;
 
 const MAC_DINH: &str = "qwen3:14b";
 const URL: &str = "http://127.0.0.1:11434";
@@ -28,6 +29,17 @@ fn tim_app_ai() -> Option<std::path::PathBuf> {
         let p = PathBuf::from(p.trim().trim_matches('"'));
         if p.is_file() {
             return Some(p);
+        }
+    }
+    // ưu tiên Ollama di động trong cong_cu\ollama (ổ D) để không phụ thuộc ổ C
+    for goc in [
+        duong_dan::cong_cu().join("ollama"),
+        duong_dan::goc().join("ollama"),
+    ] {
+        for f in ["ollama.exe", "ollama app.exe"] {
+            if goc.join(f).is_file() {
+                return Some(goc.join(f));
+            }
         }
     }
     let la = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
@@ -72,6 +84,17 @@ fn tim_app_ai() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Thư mục mô hình Ollama trên ổ D (nếu có) để cài lại Windows không mất mô hình.
+fn thu_muc_models_ollama() -> Option<std::path::PathBuf> {
+    [
+        duong_dan::du_lieu().join("ollama_models"),
+        duong_dan::cong_cu().join("ollama").join("models"),
+        duong_dan::goc().join("ollama_models"),
+    ]
+    .into_iter()
+    .find(|p| p.is_dir())
+}
+
 /// Nếu Ollama chưa chạy thì tự mở app AI rồi đợi tối đa ~60 giây.
 pub fn tu_mo(bao: &dyn Fn(&str)) -> Result<()> {
     if san_sang() {
@@ -87,6 +110,9 @@ pub fn tu_mo(bao: &dyn Fn(&str)) -> Result<()> {
             .unwrap_or_default()
     ));
     let mut lenh = std::process::Command::new(&exe);
+    if let Some(models) = thu_muc_models_ollama() {
+        lenh.env("OLLAMA_MODELS", models);
+    }
     if exe
         .file_name()
         .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case("ollama.exe"))
@@ -960,7 +986,16 @@ impl TrangAi {
                         tu_mo(&|m| {
                             tt.lock().unwrap_or_else(|e| e.into_inner()).thong_bao = m.to_string();
                         })?;
-                        let out = std::process::Command::new("ollama")
+                        let bin = duong_dan::cong_cu().join("ollama").join("ollama.exe");
+                        let mut cmd = if bin.is_file() {
+                            std::process::Command::new(&bin)
+                        } else {
+                            std::process::Command::new("ollama")
+                        };
+                        if let Some(models) = thu_muc_models_ollama() {
+                            cmd.env("OLLAMA_MODELS", models);
+                        }
+                        let out = cmd
                             .creation_flags(0x0800_0000)
                             .args(["pull", &ten_m])
                             .output()

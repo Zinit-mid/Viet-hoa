@@ -19,7 +19,17 @@ pub fn tim_wwise_console() -> Option<PathBuf> {
     if let Some(g) = std::env::var_os("WWISEROOT") {
         ung_vien.push(phan_duoi.iter().fold(PathBuf::from(g), |p, x| p.join(x)));
     }
-    for o in "CDEFGH".chars() {
+    // ưu tiên bản Wwise di động đặt trong cong_cu\Audiokinetic (ổ D)
+    let ak_cong_cu = crate::duong_dan::cong_cu().join("Audiokinetic");
+    if let Ok(rd) = std::fs::read_dir(&ak_cong_cu) {
+        let mut con: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        con.sort();
+        con.reverse();
+        for c in con {
+            ung_vien.push(phan_duoi.iter().fold(c, |p, x| p.join(x)));
+        }
+    }
+    for o in "DEFGHC".chars() {
         let goc_ds = [
             format!(r"{o}:\Program Files (x86)\Audiokinetic"),
             format!(r"{o}:\Program Files\Audiokinetic"),

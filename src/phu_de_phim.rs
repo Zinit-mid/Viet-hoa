@@ -285,6 +285,8 @@ impl ViecPhim {
             .join("site-packages")
             .join("torch")
             .join("lib")];
+        dll.push(duong_dan::cong_cu().join("com.vieneu.app/gpu/venv/Lib/site-packages/torch/lib"));
+        dll.push(duong_dan::goc().join("com.vieneu.app/gpu/venv/Lib/site-packages/torch/lib"));
         if let Some(l) = std::env::var_os("LOCALAPPDATA") {
             dll.push(PathBuf::from(l).join("com.vieneu.app/gpu/venv/Lib/site-packages/torch/lib"));
         }

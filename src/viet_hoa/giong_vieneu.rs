@@ -32,24 +32,33 @@ pub struct Vieneu {
     pub gpu: bool,
 }
 
-/// Python của app VieNeu: `%LOCALAPPDATA%\com.vieneu.app\{gpu|dubtools}\venv`.
+/// Python của app VieNeu: ưu tiên bản di động trên ổ D (`cong_cu\com.vieneu.app`),
+/// rồi mới tới `%LOCALAPPDATA%\com.vieneu.app\{gpu|dubtools}\venv`.
 pub fn tim_vieneu() -> Option<Vieneu> {
-    let goc = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.vieneu.app");
-    for (loai, gpu) in [("gpu", true), ("dubtools", false)] {
-        let venv = goc.join(loai).join("venv");
-        let py = venv.join("Scripts").join("python.exe");
-        if py.is_file()
-            && venv
-                .join("Lib")
-                .join("site-packages")
-                .join("vieneu")
-                .is_dir()
-        {
-            return Some(Vieneu {
-                python: py,
-                hf_home: goc.join(loai).join("hf"),
-                gpu,
-            });
+    let mut cac_goc = vec![
+        duong_dan::cong_cu().join("com.vieneu.app"),
+        duong_dan::goc().join("com.vieneu.app"),
+    ];
+    if let Some(la) = std::env::var_os("LOCALAPPDATA") {
+        cac_goc.push(PathBuf::from(la).join("com.vieneu.app"));
+    }
+    for goc in cac_goc {
+        for (loai, gpu) in [("gpu", true), ("dubtools", false)] {
+            let venv = goc.join(loai).join("venv");
+            let py = venv.join("Scripts").join("python.exe");
+            if py.is_file()
+                && venv
+                    .join("Lib")
+                    .join("site-packages")
+                    .join("vieneu")
+                    .is_dir()
+            {
+                return Some(Vieneu {
+                    python: py,
+                    hf_home: goc.join(loai).join("hf"),
+                    gpu,
+                });
+            }
         }
     }
     // máy không có app VieNeu: dùng bản cài trong cong_cu\python (scripts\tai_cong_cu.ps1)
