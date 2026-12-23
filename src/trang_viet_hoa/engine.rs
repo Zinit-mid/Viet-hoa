@@ -315,6 +315,10 @@ impl TrangVietHoa {
         let ten = x.ten();
         let la_renpy = matches!(x, GameEngine::Rp(_));
         let la_unreal = matches!(x, GameEngine::Ue(_));
+        let goc_ue = match x {
+            GameEngine::Ue(u) => Some(u.goc.clone()),
+            _ => None,
+        };
         let la_godot = matches!(x, GameEngine::Gd(_));
         let mut lam: Option<&str> = None;
         the(ui, &format!("VIỆT HÓA {}", ten.to_uppercase()), |ui| {
@@ -468,6 +472,35 @@ impl TrangVietHoa {
                         self.hoi_go = true;
                     }
                 }
+                if ui
+                    .add_enabled(!ban && da > 0, egui::Button::new("Kiểm tra lỗi dịch (QA)"))
+                    .on_hover_text("Quét tự động lỗi lệch biến {0}/%s, lệch thẻ <color>/<b>, câu chưa dịch, câu quá dài trước khi cài")
+                    .clicked()
+                {
+                    lam = Some("qa");
+                }
+                if let Some(ref goc) = goc_ue {
+                    let co_ue4ss = crate::viet_hoa::ue4ss::da_cai(goc);
+                    if co_ue4ss {
+                        if ui
+                            .add_enabled(!ban, egui::Button::new("Gỡ UE4SS"))
+                            .on_hover_text("Gỡ UE4SS khỏi Binaries\\Win64 của game")
+                            .clicked()
+                        {
+                            lam = Some("go_ue4ss");
+                        }
+                    } else if ui
+                        .add_enabled(
+                            !ban,
+                            egui::Button::new("Cài UE4SS (mở khóa mod UE4/UE5)")
+                                .fill(crate::kieu::XANH_BIEN),
+                        )
+                        .on_hover_text("Tải & cài RE-UE4SS vào Binaries\\Win64 để game UE4/UE5 nhận file pakchunk99-viethoa_P.pak")
+                        .clicked()
+                    {
+                        lam = Some("cai_ue4ss");
+                    }
+                }
             });
             let cach = if la_unreal {
                 "Đóng gói mod pakchunk99-viethoa_P.pak vào thư mục Paks của game (chứa Game.locres đã dịch, ghi đè đúng đường dẫn gốc; kèm font Be Vietnam Pro cho .ufont nếu tick). Không sửa file gốc. Gỡ = xóa file mod đó. Game phải đang để ngôn ngữ tiếng Anh."
@@ -546,6 +579,42 @@ impl TrangVietHoa {
                         "Đã gỡ Việt hóa ({n} file trả lại bản gốc) – game trở lại tiếng Anh."
                     ))
                 });
+            }
+            Some("qa") => self.chay_eng("Đang kiểm tra chất lượng bản dịch (QA)", |x, _| {
+                let bn = x
+                    .viec()
+                    .bo_nho
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let bc = viet_hoa_core::kiem_tra_dich::kiem_tra(
+                    bn.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                );
+                Ok(bc.tom_tat())
+            }),
+            Some("cai_ue4ss") => {
+                if let Some(goc2) = goc_ue {
+                    let tt = self.tt.clone();
+                    let o_tam = Arc::new(Mutex::new(()));
+                    chay_nen(&tt, o_tam, "Đang cài RE-UE4SS (mở khóa mod UE4/UE5)", move |_, bc| {
+                        let bin = crate::viet_hoa::ue4ss::cai(&goc2, &|s| bc.bao(s))
+                            .map_err(|e| format!("{e:#}"))?;
+                        Ok(format!(
+                            "Đã cài RE-UE4SS vào {}. Mở lại game để kích hoạt mod pakchunk99-viethoa_P.pak!",
+                            bin.display()
+                        ))
+                    });
+                }
+            }
+            Some("go_ue4ss") => {
+                if let Some(goc2) = goc_ue {
+                    let tt = self.tt.clone();
+                    let o_tam = Arc::new(Mutex::new(()));
+                    chay_nen(&tt, o_tam, "Đang gỡ RE-UE4SS", move |_, _| {
+                        let n = crate::viet_hoa::ue4ss::go(&goc2).map_err(|e| format!("{e:#}"))?;
+                        Ok(format!("Đã gỡ RE-UE4SS ({n} mục đã xóa khỏi Binaries\\Win64)."))
+                    });
+                }
             }
             _ => {}
         }

@@ -928,6 +928,51 @@ impl TrangAi {
                     });
                 }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Gợi ý mô hình dịch game:").small().weak());
+                for (ma, mo_ta) in [
+                    ("translategemma:4b", "TranslateGemma 4B (chuyên dịch, nhẹ ~3 GB)"),
+                    ("qwen3:4b", "Qwen3 4B (nhanh, nhẹ ~3 GB)"),
+                    ("qwen2.5:7b", "Qwen2.5 7B (cân bằng ~5 GB)"),
+                    ("qwen3:14b", "Qwen3 14B (dịch RPG rất mượt ~9 GB)"),
+                ] {
+                    let dang_chon = self.mo_hinh.trim() == ma;
+                    if ui
+                        .selectable_label(dang_chon, ma)
+                        .on_hover_text(mo_ta)
+                        .clicked()
+                    {
+                        self.mo_hinh = ma.to_string();
+                        let _ = cau_hinh::luu_khoa("ai_local_mo_hinh.txt", &self.mo_hinh);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        !ban && !self.mo_hinh.trim().is_empty(),
+                        egui::Button::new("Tải mô hình này (ollama pull)"),
+                    )
+                    .on_hover_text("Tải mô hình đang chọn về Ollama trên máy")
+                    .clicked()
+                {
+                    let ten_m = self.mo_hinh.trim().to_string();
+                    self.nen(&format!("Đang tải {ten_m} (ollama pull)..."), move |tt| {
+                        use std::os::windows::process::CommandExt;
+                        tu_mo(&|m| {
+                            tt.lock().unwrap_or_else(|e| e.into_inner()).thong_bao = m.to_string();
+                        })?;
+                        let out = std::process::Command::new("ollama")
+                            .creation_flags(0x0800_0000)
+                            .args(["pull", &ten_m])
+                            .output()
+                            .map_err(|e| anyhow::anyhow!("Không chạy được ollama pull: {e}"))?;
+                        if !out.status.success() {
+                            let err = String::from_utf8_lossy(&out.stderr);
+                            anyhow::bail!("ollama pull thất bại: {}", err.trim());
+                        }
+                        Ok(format!("Đã tải xong mô hình {ten_m} vào Ollama!"))
+                    });
+                }
+            });
         });
         if !self.da_tim {
             self.da_tim = true;

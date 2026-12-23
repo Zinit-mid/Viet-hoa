@@ -59,15 +59,16 @@ pub fn giai_ma(wem: &[u8]) -> Result<(Vec<f32>, u32)> {
     ket.unwrap_or_else(|_| Err(anyhow!("giải mã Ogg lỗi")))
 }
 
-/// .wem → WAV 16 bit mono. → true nếu ghi được.
+/// .wem (hoặc .fsb/.acb/.awb/.bnk) → WAV 16 bit. Thử giải mã thuần Rust trước, lỗi thì nhờ vgmstream-cli.
 pub fn sang_wav(wem: &Path, ra: &Path) -> bool {
-    let Ok(b) = std::fs::read(wem) else {
-        return false;
-    };
-    match giai_ma(&b) {
-        Ok((x, ts)) => super::wwise::ghi_wav16(ra, &x, ts).is_ok() && ra.is_file(),
-        Err(_) => false,
+    if let Ok(b) = std::fs::read(wem) {
+        if let Ok((x, ts)) = giai_ma(&b) {
+            if super::wwise::ghi_wav16(ra, &x, ts).is_ok() && ra.is_file() {
+                return true;
+            }
+        }
     }
+    super::vgmstream::giai_ma_sang_wav(wem, ra)
 }
 
 #[cfg(test)]

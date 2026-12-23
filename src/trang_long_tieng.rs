@@ -307,6 +307,26 @@ impl TrangLongTieng {
                     });
                 }
                 ui.label(format!("{so_clip} file đã quét"));
+                if !crate::viet_hoa::vgmstream::co_san() {
+                    if ui
+                        .add_enabled(
+                            !ban,
+                            egui::Button::new("Tải vgmstream-cli (.fsb/.acb/.wem/.bnk)"),
+                        )
+                        .on_hover_text("Tải vgmstream-cli từ GitHub vào cong_cu\\vgmstream để giải mã & nghe thử hầu hết định dạng âm thanh game")
+                        .clicked()
+                    {
+                        self.nen("Đang tải vgmstream-cli", move |tt, _| {
+                            let t2 = tt.clone();
+                            let exe = crate::viet_hoa::vgmstream::tai(&move |s| {
+                                t2.lock().unwrap().thong_bao = s.to_string();
+                            })?;
+                            Ok(format!("Đã tải xong vgmstream-cli tại {}.", exe.display()))
+                        });
+                    }
+                } else {
+                    ui.label(RichText::new("vgmstream-cli: sẵn sàng").small().color(crate::kieu::XANH));
+                }
             });
         });
 

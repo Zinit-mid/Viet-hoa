@@ -557,13 +557,33 @@ impl TrangUnity {
                     lam = Some("nap");
                 }
                 if ui
-                    .add_enabled(!ban, egui::Button::new("Trích TextAsset (UnityPy)..."))
+                    .add_enabled(
+                        !ban,
+                        egui::Button::new("Quét & nạp toàn bộ chữ (UnityPy)")
+                            .fill(kieu::XANH_BIEN),
+                    )
                     .on_hover_text(
-                        "Trích trực tiếp các file chữ (JSON/TXT/CSV) từ tài nguyên Unity khi XUnity không hook được",
+                        "Đọc toàn bộ TextAsset & MonoBehaviour (I2 Localization, Unity Localization...) rồi nạp thẳng vào hàng chờ dịch 1 lần – không cần chơi từng cảnh",
+                    )
+                    .clicked()
+                {
+                    lam = Some("unitypy_nap");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Trích TextAsset ra thư mục..."))
+                    .on_hover_text(
+                        "Trích các file chữ (JSON/TXT/CSV) từ tài nguyên Unity ra thư mục riêng để tự xem hoặc dịch ngoài",
                     )
                     .clicked()
                 {
                     lam = Some("unitypy");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Kiểm tra lỗi dịch (QA)"))
+                    .on_hover_text("Quét nhanh lỗi lệch biến {0}/%s, lệch thẻ <color>/<b>, câu chưa dịch trước khi ghi vào game")
+                    .clicked()
+                {
+                    lam = Some("qa");
                 }
                 if ui
                     .button("Mở thư mục dữ liệu")
@@ -652,6 +672,15 @@ impl TrangUnity {
                     });
                 }
             }
+            Some("unitypy_nap") => {
+                self.nen(&ctx, "Đang quét & nạp chữ Unity (UnityPy)...", move |v, bc| {
+                    let (kq, them) = v.trich_va_nap_unitypy(&|s| bc.bao(s))?;
+                    Ok(format!(
+                        "Xong: quét {} TextAsset + {} MonoBehaviour, gom {} câu → đã nạp thêm {} câu mới vào hàng chờ dịch! Bấm \"Dịch offline\" hoặc \"Dịch bằng Claude\" ngay.",
+                        kq.so_file, kq.so_mono, kq.so_cau, them
+                    ))
+                });
+            }
             Some("unitypy") => {
                 if let Some(ra) = crate::duong_dan::chon_thu_muc_xuat(
                     "Chọn thư mục chứa TextAsset trích từ UnityPy (ổ D: / E:)",
@@ -660,11 +689,29 @@ impl TrangUnity {
                     "Trích TextAsset (UnityPy)",
                 ) {
                     self.nen(&ctx, "Đang trích TextAsset (UnityPy)...", move |v, bc| {
-                        let n = u::trich_unitypy(&v.game.thu_muc, &ra, &|s| bc.bao(s))?;
-                        Ok(format!("Đã trích {n} file TextAsset vào {}.", ra.display()))
+                        let kq = u::trich_unitypy(&v.game.thu_muc, &ra, &|s| bc.bao(s))?;
+                        Ok(format!(
+                            "Đã trích {} file TextAsset + {} MonoBehaviour ({} câu) vào {}.",
+                            kq.so_file,
+                            kq.so_mono,
+                            kq.so_cau,
+                            ra.display()
+                        ))
                     });
                 }
             }
+            Some("qa") => self.nen(&ctx, "Đang kiểm tra chất lượng bản dịch (QA)...", |v, _| {
+                let bn = v
+                    .viec
+                    .bo_nho
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let bc = viet_hoa_core::kiem_tra_dich::kiem_tra(
+                    bn.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                );
+                Ok(bc.tom_tat())
+            }),
             _ => {}
         }
     }

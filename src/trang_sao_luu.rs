@@ -364,5 +364,106 @@ impl TrangSaoLuu {
         if t.dang.is_some() && ui.button("Dừng").clicked() {
             self.dung.lock().unwrap().store(true, Ordering::Relaxed);
         }
+        drop(t);
+
+        ui.add_space(10.0);
+        crate::kieu::khoi(ui, "DỌN RÁC & GIẢI PHÓNG Ổ ĐĨA", |ui| {
+            ui.label(
+                RichText::new("Xóa an toàn các bộ nhớ đệm & dữ liệu cũ không còn dùng (không ảnh hưởng bản dịch, giọng mẫu hay game).")
+                    .small()
+                    .weak(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Dọn cache pip (ổ C:)"))
+                    .on_hover_text("Xóa %LOCALAPPDATA%\\pip\\cache (thường chiếm 2–10 GB sau khi cài thư viện Python)")
+                    .clicked()
+                {
+                    self.chay("Đang dọn cache pip...", |_, _| {
+                        let Some(la) = std::env::var_os("LOCALAPPDATA") else {
+                            return Err("Không tìm thấy LOCALAPPDATA".into());
+                        };
+                        let p = PathBuf::from(la).join("pip").join("cache");
+                        if !p.exists() {
+                            return Ok("Cache pip đã trống sẵn (0 MB).".into());
+                        }
+                        let sz = kich_thuoc_tm(&p);
+                        std::fs::remove_dir_all(&p).map_err(|e| format!("Xóa lỗi: {e}"))?;
+                        Ok(format!("Đã dọn cache pip, giải phóng {} trên ổ C:!", co(sz)))
+                    });
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Dọn dữ liệu app cũ (%APPDATA%\\VietHoaGame)"))
+                    .on_hover_text("Xóa thư mục %APPDATA%\\VietHoaGame của bản Python cũ (bản hiện tại đã lưu hết ở D:\\Việt hóa\\du_lieu)")
+                    .clicked()
+                {
+                    self.chay("Đang dọn dữ liệu app cũ...", |_, _| {
+                        let Some(ad) = std::env::var_os("APPDATA") else {
+                            return Err("Không tìm thấy APPDATA".into());
+                        };
+                        let p = PathBuf::from(ad).join("VietHoaGame");
+                        if !p.exists() {
+                            return Ok("Không còn thư mục %APPDATA%\\VietHoaGame trên ổ C:.".into());
+                        }
+                        let sz = kich_thuoc_tm(&p);
+                        std::fs::remove_dir_all(&p).map_err(|e| format!("Xóa lỗi: {e}"))?;
+                        Ok(format!("Đã xóa dữ liệu app cũ, giải phóng {} trên ổ C:!", co(sz)))
+                    });
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Dọn file tạm trong app"))
+                    .on_hover_text("Xóa file *.tam và thư mục tạm bên trong du_lieu của app")
+                    .clicked()
+                {
+                    self.chay("Đang dọn file tạm...", |_, _| {
+                        let mut xoa = 0u64;
+                        let mut so = 0usize;
+                        let mut hang = vec![duong_dan::du_lieu()];
+                        while let Some(d) = hang.pop() {
+                            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                                let p = e.path();
+                                if p.is_dir() {
+                                    let ten = e.file_name().to_string_lossy().to_lowercase();
+                                    if ten == "tam" || ten == "tmp" {
+                                        xoa += kich_thuoc_tm(&p);
+                                        if std::fs::remove_dir_all(&p).is_ok() {
+                                            so += 1;
+                                        }
+                                    } else {
+                                        hang.push(p);
+                                    }
+                                } else if p
+                                    .extension()
+                                    .and_then(|s| s.to_str())
+                                    .is_some_and(|s| s.eq_ignore_ascii_case("tam"))
+                                {
+                                    xoa += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                                    if std::fs::remove_file(&p).is_ok() {
+                                        so += 1;
+                                    }
+                                }
+                            }
+                        }
+                        Ok(format!("Đã dọn {so} mục tạm, giải phóng {}.", co(xoa)))
+                    });
+                }
+            });
+        });
     }
+}
+
+fn kich_thuoc_tm(p: &std::path::Path) -> u64 {
+    let mut tong = 0u64;
+    let mut hang = vec![p.to_path_buf()];
+    while let Some(d) = hang.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let fp = e.path();
+            if fp.is_dir() {
+                hang.push(fp);
+            } else if let Ok(m) = std::fs::metadata(&fp) {
+                tong += m.len();
+            }
+        }
+    }
+    tong
 }

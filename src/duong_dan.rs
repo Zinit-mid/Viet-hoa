@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 static GOC: OnceLock<PathBuf> = OnceLock::new();
 
-const SCRIPTS: [(&str, &str); 10] = [
+const SCRIPTS: [(&str, &str); 12] = [
     ("dich_nllb.py", include_str!("../scripts/dich_nllb.py")),
     (
         "dich_offline.py",
@@ -30,6 +30,8 @@ const SCRIPTS: [(&str, &str); 10] = [
         "tai_cong_cu.ps1",
         include_str!("../scripts/tai_cong_cu.ps1"),
     ),
+    ("ocr_rapid.py", include_str!("../scripts/ocr_rapid.py")),
+    ("unity_trich.py", include_str!("../scripts/unity_trich.py")),
 ];
 
 /// Bản chạy độc lập (exe chép sang máy khác): chép các script nhúng trong exe ra `scripts\` cạnh exe.

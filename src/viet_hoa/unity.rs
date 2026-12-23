@@ -1211,8 +1211,16 @@ pub fn bat_may_chu(tm: PathBuf, bo_nho: Arc<Mutex<BTreeMap<String, String>>>) ->
     })
 }
 
-/// Trích toàn bộ `TextAsset` (chữ UTF-8) từ game Unity bằng `UnityPy` (tự cài nếu chưa có).
-pub fn trich_unitypy(goc: &Path, ra: &Path, bao: &dyn Fn(&str)) -> Result<usize> {
+/// Kết quả trích tài nguyên Unity bằng UnityPy.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KetQuaUnityPy {
+    pub so_file: usize,
+    pub so_mono: usize,
+    pub so_cau: usize,
+}
+
+/// Trích toàn bộ `TextAsset` & `MonoBehaviour` (chữ UTF-8) từ game Unity bằng `UnityPy` (tự cài nếu chưa có).
+pub fn trich_unitypy(goc: &Path, ra: &Path, bao: &dyn Fn(&str)) -> Result<KetQuaUnityPy> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     const NO_WIN: u32 = 0x0800_0000;
@@ -1242,7 +1250,7 @@ pub fn trich_unitypy(goc: &Path, ra: &Path, bao: &dyn Fn(&str)) -> Result<usize>
             );
         }
     }
-    bao("Đang trích TextAsset từ tài nguyên Unity bằng UnityPy...");
+    bao("Đang trích TextAsset & MonoBehaviour từ tài nguyên Unity bằng UnityPy...");
     let out = Command::new(&py)
         .creation_flags(NO_WIN)
         .arg(&sc)
@@ -1261,7 +1269,38 @@ pub fn trich_unitypy(goc: &Path, ra: &Path, bao: &dyn Fn(&str)) -> Result<usize>
     if let Some(e) = v["err"].as_str() {
         bail!("{e}");
     }
-    Ok(v["so"].as_u64().unwrap_or(0) as usize)
+    Ok(KetQuaUnityPy {
+        so_file: v["so"].as_u64().unwrap_or(0) as usize,
+        so_mono: v["mono"].as_u64().unwrap_or(0) as usize,
+        so_cau: v["cau"].as_u64().unwrap_or(0) as usize,
+    })
+}
+
+impl ViecUnity {
+    /// Trích toàn bộ chữ tĩnh (TextAsset + MonoBehaviour I2/Localization) vào thư mục dữ liệu của game
+    /// và nạp thẳng câu mới vào danh sách chờ dịch (không cần chơi từng cảnh).
+    pub fn trich_va_nap_unitypy(&self, bao: &dyn Fn(&str)) -> Result<(KetQuaUnityPy, usize)> {
+        let ra = self.tm.join("unitypy_trich");
+        let _ = fs::create_dir_all(&ra);
+        let kq = trich_unitypy(&self.game.thu_muc, &ra, bao)?;
+        let tep_cau = ra.join("_tat_ca_cau.json");
+        let mut them = 0usize;
+        if let Ok(nd) = fs::read_to_string(&tep_cau) {
+            if let Ok(ds) = serde_json::from_str::<Vec<String>>(&nd) {
+                let mut goc = doc_chu_goc(&self.tm);
+                for c in ds {
+                    let s = c.trim();
+                    if !s.is_empty() && !viec_dich::khong_can_dich(s) && goc.insert(s.to_string()) {
+                        them += 1;
+                    }
+                }
+                if them > 0 {
+                    luu_chu_goc(&self.tm, &goc)?;
+                }
+            }
+        }
+        Ok((kq, them))
+    }
 }
 
 #[cfg(test)]
