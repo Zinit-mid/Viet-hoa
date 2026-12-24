@@ -103,8 +103,10 @@ pub fn tao_loi_tat_desktop() -> Result<PathBuf, String> {
     } else {
         std::env::current_exe().map_err(|e| e.to_string())?
     };
+    let desk = desktop();
     let lenh = format!(
-        "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Việt Hóa.lnk')); $s.TargetPath='{}'; $s.WorkingDirectory='{}'; $s.Save(); Join-Path $d 'Việt Hóa.lnk'",
+        "$d='{}'; $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Việt Hóa.lnk')); $s.TargetPath='{}'; $s.WorkingDirectory='{}'; $s.Save(); Join-Path $d 'Việt Hóa.lnk'",
+        desk.display().to_string().replace('\'', "''"),
         exe.display().to_string().replace('\'', "''"),
         goc().display().to_string().replace('\'', "''"),
     );
@@ -230,20 +232,13 @@ pub fn mo_explorer(p: &Path) {
     let _ = c.spawn();
 }
 
-/// Desktop thật người dùng đang thấy (kể cả khi OneDrive chuyển Desktop).
+/// Desktop bình thường của người dùng (`%USERPROFILE%\Desktop`), không qua OneDrive.
 pub fn desktop() -> PathBuf {
-    for p in [
-        std::env::var("OneDrive")
-            .ok()
-            .map(|o| PathBuf::from(o).join("Desktop")),
-        std::env::var("USERPROFILE")
-            .ok()
-            .map(|u| PathBuf::from(u).join("Desktop")),
-    ]
-    .into_iter()
-    .flatten()
+    if let Some(p) = std::env::var_os("USERPROFILE")
+        .filter(|u| !u.is_empty())
+        .map(|u| PathBuf::from(u).join("Desktop"))
     {
-        if p.is_dir() {
+        if p.is_dir() || fs::create_dir_all(&p).is_ok() {
             return p;
         }
     }
