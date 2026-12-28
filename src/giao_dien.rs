@@ -154,9 +154,8 @@ pub struct App {
     long_tieng: crate::trang_long_tieng::TrangLongTieng,
     giong_mau: crate::trang_giong_mau::TrangGiongMau,
     sao_luu: crate::trang_sao_luu::TrangSaoLuu,
+    hien_inspector: bool,
 }
-
-const XANH: Color32 = Color32::from_rgb(64, 160, 255);
 
 impl App {
     pub fn moi(
@@ -209,6 +208,7 @@ impl App {
             long_tieng: Default::default(),
             giong_mau: Default::default(),
             sao_luu: Default::default(),
+            hien_inspector: true,
         };
         app.giong_mau.dang_ky_tt();
         app.viet_hoa.dang_ky_tt();
@@ -239,280 +239,346 @@ impl App {
         self.chon_con(ctx, muc, i);
     }
 
-    /// Thanh trên: logo, 6 mục lớn, nút "Dịch cả màn hình".
+    /// Thanh trên chuẩn Rerun Studio: logo, 7 tab mục lớn, nút dịch nhanh và nút ẩn/hiện Inspector.
     fn thanh_tren(&mut self, ctx: &egui::Context) {
         use crate::kieu as k;
         egui::TopBottomPanel::top("thanh_tren")
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                left: 20,
-                right: 20,
-                top: 14,
-                bottom: 6,
-            }))
+            .frame(k::khung_thanh_tren())
+            .show_separator_line(true)
             .show(ctx, |ui| {
-                k::kinh_khung()
-                    .inner_margin(egui::Margin::symmetric(24, 12))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            // logo
-                            ui.add(egui::Image::new((self.logo.id(), egui::vec2(52.0, 52.0))));
-                            let rong = ui.ctx().screen_rect().width();
-                            if rong >= 1250.0 {
-                                ui.label(k::dam("VIỆT HÓA").size(28.0).extra_letter_spacing(2.0));
-                            }
-                            ui.add_space(if rong >= 1250.0 { 24.0 } else { 6.0 });
-                            let mut doi = None;
-                            for (m, ten) in MUC {
-                                let chon = self.muc == m;
-                                let ro = ui.add(
-                                    egui::Label::new(if chon {
-                                        k::dam(ten).size(18.0)
-                                    } else {
-                                        egui::RichText::new(ten).size(18.0).color(k::CHU_PHU)
-                                    })
-                                    .sense(egui::Sense::click()),
-                                );
-                                let ro = ro.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if chon {
-                                    let y = ro.rect.bottom() + 6.0;
-                                    ui.painter().line_segment(
-                                        [
-                                            egui::pos2(ro.rect.left(), y),
-                                            egui::pos2(ro.rect.right(), y),
-                                        ],
-                                        egui::Stroke::new(3.0_f32, k::TIM),
-                                    );
-                                }
-                                if ro.clicked() {
-                                    doi = Some(m);
-                                }
-                                ui.add_space(if ui.ctx().screen_rect().width() >= 1250.0 {
-                                    14.0
-                                } else {
-                                    4.0
-                                });
-                            }
-                            if let Some(m) = doi {
-                                self.doi_muc(ctx, m);
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let tm = self.chung.toan_man.load(Ordering::SeqCst);
-                                    let nhan = if tm {
-                                        "● Đang dịch · bấm để dừng"
-                                    } else {
-                                        "Dịch cả màn hình (F12)"
-                                    };
-                                    if k::pill(ui, nhan, if tm { k::OK } else { k::XANH }, true)
-                                        .clicked()
-                                    {
-                                        let _ = self.gui.send(Lenh::Phim(PhimTat::ToanMan));
-                                    }
-                                    if let Some(b) = self.cap_nhat.0.lock().unwrap().ban.as_ref() {
-                                        if ui
-                                            .link(
-                                                egui::RichText::new(format!(
-                                                    "⬆ Có bản mới {}",
-                                                    b.ma
-                                                ))
-                                                .color(k::OK),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.muc = Muc::CaiDat;
-                                            self.trang = Trang::CaiDat;
-                                            k::yeu_cau_cuon(ctx, "CẬP NHẬT");
-                                        }
-                                    }
-                                },
+                ui.set_height(32.0);
+                ui.horizontal_centered(|ui| {
+                    // Logo + tên ứng dụng
+                    ui.add(egui::Image::new((self.logo.id(), egui::vec2(24.0, 24.0))));
+                    let rong = ui.ctx().screen_rect().width();
+                    if rong >= 1180.0 {
+                        ui.label(
+                            k::dam("VIỆT HÓA")
+                                .size(14.5)
+                                .color(k::CHU)
+                                .extra_letter_spacing(1.2),
+                        );
+                    }
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    // 7 tab mục lớn
+                    let mut doi = None;
+                    for (m, ten) in MUC {
+                        let chon = self.muc == m;
+                        let accent = m.mau();
+                        let font = egui::FontId::new(
+                            13.5,
+                            if chon {
+                                k::dam_ho()
+                            } else {
+                                egui::FontFamily::Proportional
+                            },
+                        );
+                        let gal = ui
+                            .painter()
+                            .layout_no_wrap(ten.to_string(), font.clone(), k::CHU);
+                        let pad_x = if rong >= 1220.0 { 11.0 } else { 7.0 };
+                        let (rect, ro) = ui.allocate_exact_size(
+                            egui::vec2(gal.size().x + pad_x * 2.0, 28.0),
+                            egui::Sense::click(),
+                        );
+                        let ro = ro.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let p = ui.painter();
+                        if chon {
+                            p.rect_filled(rect, 5.0, k::NEN_THE);
+                            p.line_segment(
+                                [
+                                    egui::pos2(rect.left() + 6.0, rect.bottom() - 1.0),
+                                    egui::pos2(rect.right() - 6.0, rect.bottom() - 1.0),
+                                ],
+                                egui::Stroke::new(2.0_f32, accent),
                             );
-                        });
+                        } else if ro.hovered() {
+                            p.rect_filled(rect, 5.0, egui::Color32::from_rgb(26, 26, 28));
+                        }
+                        p.text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            ten,
+                            font,
+                            if chon { k::CHU } else { k::CHU_PHU },
+                        );
+                        if ro.clicked() {
+                            doi = Some(m);
+                        }
+                    }
+                    if let Some(m) = doi {
+                        self.doi_muc(ctx, m);
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Nút ẩn/hiện cột Inspector bên phải (kiểu Rerun Viewer)
+                        let ins_resp = k::chip(ui, self.hien_inspector, "◧");
+                        if ins_resp
+                            .on_hover_text("Ẩn/hiện bảng Inspector (Việc đang chạy & Kho giọng)")
+                            .clicked()
+                        {
+                            self.hien_inspector = !self.hien_inspector;
+                        }
+
+                        let tm = self.chung.toan_man.load(Ordering::SeqCst);
+                        let nhan = if tm {
+                            "● Đang dịch · dừng"
+                        } else {
+                            "Dịch màn hình (F12)"
+                        };
+                        if k::pill(ui, nhan, if tm { k::OK } else { k::XANH }, true).clicked() {
+                            let _ = self.gui.send(Lenh::Phim(PhimTat::ToanMan));
+                        }
+
+                        if let Some(b) = self.cap_nhat.0.lock().unwrap().ban.as_ref() {
+                            if ui
+                                .link(
+                                    egui::RichText::new(format!("⬆ {}", b.ma))
+                                        .size(12.5)
+                                        .color(k::OK),
+                                )
+                                .on_hover_text("Có bản cập nhật mới – bấm để xem")
+                                .clicked()
+                            {
+                                self.muc = Muc::CaiDat;
+                                self.trang = Trang::CaiDat;
+                                k::yeu_cau_cuon(ctx, "CẬP NHẬT");
+                            }
+                        }
                     });
+                });
             });
     }
 
-    /// Cột trái: mục con của mục lớn đang chọn.
+    /// Cột trái chuẩn Rerun Blueprint Panel: danh sách mục con, kéo giãn được.
     fn cot_trai(&mut self, ctx: &egui::Context) {
         use crate::kieu as k;
         egui::SidePanel::left("muc_con")
-            .exact_width(276.0)
-            .resizable(false)
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                left: 20,
-                right: 8,
-                top: 8,
-                bottom: 8,
-            }))
+            .default_width(216.0)
+            .width_range(172.0..=300.0)
+            .resizable(true)
+            .frame(k::khung_panel_ben())
+            .show_separator_line(true)
             .show(ctx, |ui| {
-                k::kinh_khung().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new("MỤC CON").size(14.0).color(k::CHU_MO));
-                    ui.add_space(6.0);
-                    let muc = self.muc;
-                    let cur = self.con[muc.so()];
-                    let mut doi = None;
-                    for (i, (ten, _, _)) in muc.con().iter().enumerate() {
-                        let (rect, ph) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 48.0),
-                            egui::Sense::click(),
-                        );
-                        let chon = i == cur;
-                        let p = ui.painter();
-                        if chon {
-                            p.rect_filled(rect, 16.0, crate::kieu::rgba(185, 138, 255, 48));
-                            p.rect_stroke(
-                                rect,
-                                16.0,
-                                egui::Stroke::new(1.4_f32, crate::kieu::rgba(185, 138, 255, 190)),
-                                egui::StrokeKind::Inside,
-                            );
-                        } else if ph.hovered() {
-                            p.rect_filled(rect, 16.0, crate::kieu::rgba(190, 150, 255, 26));
-                        }
-                        p.text(
-                            egui::pos2(rect.left() + 18.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            ten,
-                            egui::FontId::new(
-                                17.0,
-                                if chon {
-                                    k::dam_ho()
-                                } else {
-                                    egui::FontFamily::Proportional
-                                },
+                let muc = self.muc;
+                let accent = muc.mau();
+                let ten_muc = MUC
+                    .iter()
+                    .find(|(m, _)| *m == muc)
+                    .map(|(_, t)| t.to_uppercase())
+                    .unwrap_or_else(|| "MỤC CON".to_string());
+                k::tieu_de_phan(ui, &ten_muc, accent);
+                ui.add_space(6.0);
+
+                let cur = self.con[muc.so()];
+                let mut doi = None;
+                for (i, (ten, _, _)) in muc.con().iter().enumerate() {
+                    let (rect, ph) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 30.0),
+                        egui::Sense::click(),
+                    );
+                    let ph = ph.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let chon = i == cur;
+                    let p = ui.painter();
+                    if chon {
+                        p.rect_filled(rect, 5.0, k::a(accent, 34));
+                        p.rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::pos2(rect.left(), rect.top() + 5.0),
+                                egui::vec2(2.5, rect.height() - 10.0),
                             ),
-                            if chon { k::CHU } else { k::CHU_PHU },
+                            1.5,
+                            accent,
                         );
-                        if ph.clicked() {
-                            doi = Some(i);
-                        }
+                    } else if ph.hovered() {
+                        p.rect_filled(rect, 5.0, egui::Color32::from_rgb(30, 30, 34));
                     }
-                    if let Some(i) = doi {
-                        self.chon_con(ctx, muc, i);
+                    p.text(
+                        egui::pos2(rect.left() + 12.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        ten,
+                        egui::FontId::new(
+                            13.5,
+                            if chon {
+                                k::dam_ho()
+                            } else {
+                                egui::FontFamily::Proportional
+                            },
+                        ),
+                        if chon { k::CHU } else { k::CHU_PHU },
+                    );
+                    if ph.clicked() {
+                        doi = Some(i);
                     }
-                });
+                }
+                if let Some(i) = doi {
+                    self.chon_con(ctx, muc, i);
+                }
             });
     }
 
-    /// Cột phải: Việc đang chạy + Kho giọng.
+    /// Cột phải chuẩn Rerun Inspector Panel: Việc đang chạy + Kho giọng.
     fn cot_phai(&mut self, ctx: &egui::Context) {
         use crate::kieu as k;
         egui::SidePanel::right("cot_phai")
-            .exact_width(336.0)
-            .resizable(false)
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                left: 8,
-                right: 20,
-                top: 8,
-                bottom: 8,
-            }))
+            .default_width(284.0)
+            .width_range(230.0..=420.0)
+            .resizable(true)
+            .frame(k::khung_panel_ben())
+            .show_separator_line(true)
             .show(ctx, |ui| {
-                k::kinh_khung().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(k::dam("Việc đang chạy").size(20.0));
-                    ui.add_space(6.0);
-                    let dang = crate::tien_trinh::dang_chay();
-                    let xong = crate::tien_trinh::vua_xong();
-                    if dang.is_empty() && xong.is_empty() {
-                        ui.label(
-                            egui::RichText::new("Không có việc nào đang chạy.")
-                                .size(14.0)
-                                .color(k::CHU_MO),
-                        );
-                    }
-                    for (khoa, a, giay) in &dang {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        let dang = crate::tien_trinh::dang_chay();
+                        let xong = crate::tien_trinh::vua_xong();
+
                         ui.horizontal(|ui| {
-                            ui.label(
-                                k::dam(if a.ten.is_empty() {
-                                    "Đang làm việc"
-                                } else {
-                                    &a.ten
-                                })
-                                .size(16.0),
+                            k::tieu_de_phan(
+                                ui,
+                                "VIỆC ĐANG CHẠY",
+                                if dang.is_empty() { k::CHU_MO } else { k::XANH_SANG },
                             );
-                            ui.label(
-                                egui::RichText::new(crate::tien_trinh::dung_mm(*giay))
-                                    .size(14.0)
-                                    .color(k::CHU_MO),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("Dừng").clicked() {
-                                        crate::tien_trinh::dung_viec(khoa);
-                                    }
-                                },
-                            );
-                        });
-                        k::thanh_nho(ui, a.tien, k::XANH_SANG);
-                        if !a.thong_bao.is_empty() {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&a.thong_bao)
-                                        .size(14.0)
-                                        .color(k::CHU_PHU),
-                                )
-                                .truncate(),
-                            );
-                        }
-                        ui.add_space(6.0);
-                    }
-                    let mut tat = Vec::new();
-                    for (khoa, tb, loi) in &xong {
-                        ui.horizontal(|ui| {
-                            let m = if *loi { k::LOI_CHU } else { k::OK };
-                            ui.label(egui::RichText::new(if *loi { "✘" } else { "✔" }).color(m));
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(tb).size(14.0).color(m))
-                                    .truncate(),
-                            );
-                            if ui.small_button("Ẩn").clicked() {
-                                tat.push(*khoa);
+                            if !dang.is_empty() {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            egui::RichText::new(format!("{}", dang.len()))
+                                                .family(egui::FontFamily::Monospace)
+                                                .size(11.5)
+                                                .color(k::XANH_SANG),
+                                        );
+                                    },
+                                );
                             }
                         });
-                    }
-                    for t in tat {
-                        crate::tien_trinh::tat_xong(t);
-                    }
-                });
-                ui.add_space(14.0);
-                k::kinh_khung().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(k::dam("Kho giọng").size(20.0));
-                    ui.add_space(6.0);
-                    let ds = crate::viet_hoa::clone_giong::liet_ke_chinh();
-                    if ds.is_empty() {
-                        ui.label(
-                            egui::RichText::new("Chưa có giọng nào.")
-                                .size(14.0)
-                                .color(k::CHU_MO),
-                        );
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        for f in ds.iter().take(3) {
-                            ui.label(
-                                egui::RichText::new(f.trim_end_matches(".wav"))
-                                    .family(egui::FontFamily::Monospace)
-                                    .size(14.0),
-                            );
-                            ui.add_space(6.0);
-                        }
+                        ui.add_space(6.0);
+
+                        k::kinh_khung().inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if dang.is_empty() && xong.is_empty() {
+                                ui.label(
+                                    egui::RichText::new("Không có việc nào đang chạy.")
+                                        .size(12.5)
+                                        .color(k::CHU_MO),
+                                );
+                            }
+                            for (khoa, a, giay) in &dang {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        k::dam(if a.ten.is_empty() {
+                                            "Đang làm việc"
+                                        } else {
+                                            &a.ten
+                                        })
+                                        .size(13.0),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(crate::tien_trinh::dung_mm(*giay))
+                                            .family(egui::FontFamily::Monospace)
+                                            .size(11.5)
+                                            .color(k::CHU_MO),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("Dừng").clicked() {
+                                                crate::tien_trinh::dung_viec(khoa);
+                                            }
+                                        },
+                                    );
+                                });
+                                k::thanh_nho(ui, a.tien, k::XANH_SANG);
+                                if !a.thong_bao.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&a.thong_bao)
+                                                .size(12.0)
+                                                .color(k::CHU_PHU),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                                ui.add_space(4.0);
+                            }
+                            let mut tat = Vec::new();
+                            for (khoa, tb, loi) in &xong {
+                                ui.horizontal(|ui| {
+                                    let m = if *loi { k::LOI_CHU } else { k::OK };
+                                    ui.label(
+                                        egui::RichText::new(if *loi { "✘" } else { "✔" }).color(m),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(tb).size(12.0).color(m),
+                                        )
+                                        .truncate(),
+                                    );
+                                    if ui.small_button("Ẩn").clicked() {
+                                        tat.push(*khoa);
+                                    }
+                                });
+                            }
+                            for t in tat {
+                                crate::tien_trinh::tat_xong(t);
+                            }
+                        });
+
+                        ui.add_space(12.0);
+                        k::tieu_de_phan(ui, "KHO GIỌNG", k::CAM);
+                        ui.add_space(6.0);
+
+                        k::kinh_khung().inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let ds = crate::viet_hoa::clone_giong::liet_ke_chinh();
+                            if ds.is_empty() {
+                                ui.label(
+                                    egui::RichText::new("Chưa có giọng nào.")
+                                        .size(12.5)
+                                        .color(k::CHU_MO),
+                                );
+                            } else {
+                                ui.horizontal_wrapped(|ui| {
+                                    for f in ds.iter().take(5) {
+                                        egui::Frame::NONE
+                                            .fill(k::NEN_NUT)
+                                            .stroke(egui::Stroke::new(1.0_f32, k::VIEN))
+                                            .corner_radius(egui::CornerRadius::same(4))
+                                            .inner_margin(egui::Margin::symmetric(6, 2))
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    egui::RichText::new(
+                                                        f.trim_end_matches(".wav"),
+                                                    )
+                                                    .family(egui::FontFamily::Monospace)
+                                                    .size(12.0)
+                                                    .color(k::CHU),
+                                                );
+                                            });
+                                    }
+                                });
+                                if ds.len() > 5 {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "… và {} giọng khác",
+                                            ds.len() - 5
+                                        ))
+                                        .size(12.0)
+                                        .color(k::CHU_MO),
+                                    );
+                                }
+                            }
+                            ui.add_space(8.0);
+                            if k::pill_phu(ui, "+ Clone giọng mới", true).clicked() {
+                                self.muc = Muc::LongTieng;
+                                self.chon_con(ctx, Muc::LongTieng, 3);
+                            }
+                        });
                     });
-                    if ds.len() > 3 {
-                        ui.label(
-                            egui::RichText::new(format!("… và {} giọng khác", ds.len() - 3))
-                                .size(14.0)
-                                .color(k::CHU_MO),
-                        );
-                    }
-                    ui.add_space(8.0);
-                    if k::pill_phu(ui, "+ Clone giọng mới", true).clicked() {
-                        self.muc = Muc::LongTieng;
-                        self.chon_con(ctx, Muc::LongTieng, 3);
-                    }
-                });
             });
     }
 }
@@ -530,11 +596,12 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(300));
         crate::tien_trinh::cap_nhat();
         self.xep_cua_so(ctx);
-        crate::kieu::dat_mau_vien(crate::kieu::TIM);
+        crate::kieu::dat_mau_vien(self.muc.mau());
         crate::kieu::nen_anh_sang(ctx);
 
         egui::TopBottomPanel::bottom("trang_thai")
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(24, 6)))
+            .frame(crate::kieu::khung_thanh_duoi())
+            .show_separator_line(true)
             .show(ctx, |ui| {
                 let dang = self.chung.dang_dich.load(Ordering::SeqCst)
                     || self.chung.toan_man.load(Ordering::SeqCst);
@@ -544,10 +611,10 @@ impl eframe::App for App {
                     ("○ Dịch màn hình đang dừng", crate::kieu::CHU_MO)
                 };
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(chu).size(14.0).color(mau));
+                    ui.label(RichText::new(chu).size(12.5).color(mau));
                     if !self.thong_bao.is_empty() {
                         ui.separator();
-                        ui.label(RichText::new(&self.thong_bao).size(14.0));
+                        ui.label(RichText::new(&self.thong_bao).size(12.5).color(crate::kieu::CHU_PHU));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut loi: Vec<String> = crate::tien_trinh::vua_xong()
@@ -560,7 +627,7 @@ impl eframe::App for App {
                         }
                         let co_loi = !loi.is_empty();
                         if ui
-                            .button(if co_loi {
+                            .small_button(if co_loi {
                                 "🤖 Hỏi AI về lỗi này"
                             } else {
                                 "🤖 Hỏi AI"
@@ -577,7 +644,7 @@ impl eframe::App for App {
             });
 
         let rong = ctx.screen_rect().width();
-        let hien_cot_phai = rong >= 1280.0;
+        let hien_cot_phai = self.hien_inspector && rong >= 1100.0;
         if !hien_cot_phai {
             crate::tien_trinh::ve_dai_dau(ctx);
         }
@@ -591,42 +658,42 @@ impl eframe::App for App {
             egui::TopBottomPanel::bottom("thanh_phat_mini")
                 .frame(
                     egui::Frame::NONE
-                        .fill(egui::Color32::from_rgb(28, 26, 34))
-                        .inner_margin(egui::Margin::symmetric(16, 6)),
+                        .fill(crate::kieu::NEN_THE)
+                        .inner_margin(egui::Margin::symmetric(14, 6)),
                 )
+                .show_separator_line(true)
                 .show(ctx, |ui| self.phu_de_phim.ve_thanh_mini(ui));
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                left: 12,
-                right: 12,
-                top: 8,
-                bottom: 4,
-            }))
+            .frame(crate::kieu::khung_trung_tam())
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| match self.trang {
-                        Trang::DichManHinh => self.trang_dich(ui),
-                        Trang::CaiDat => self.trang_cai_dat(ui),
-                        Trang::PhuDePhim => self.phu_de_phim.ve(ui),
-                        Trang::Video => self.phu_de_phim.ve_video(ui),
-                        Trang::VideoStudio => self.phu_de_phim.ve_studio(ui),
-                        Trang::VietHoaGame => self.viet_hoa.ve(ui),
-                        Trang::DoFile => self.viet_hoa.ve(ui),
-                        Trang::TuDong => self.tu_dong.ve(ui),
-                        Trang::SuaDich => self.sua_dich.ve(ui),
-                        Trang::BanDo => self.ban_do.ve(ui),
-                        Trang::BoChu => self.bo_chu.ve(ui),
-                        Trang::Unity => self.unity.ve(ui),
-                        Trang::AiLocal => self.ai.ve(ui),
-                        Trang::KhoKienThuc => self.kho.ve(ui),
-                        Trang::GiongMau => self.giong_mau.ve(ui),
-                        Trang::LongTieng => self.long_tieng.ve(ui),
-                        Trang::CloneGiong => self.clone_giong.ve(ui),
-                        Trang::TrainGiong => self.train_giong.ve(ui),
-                    });
+                if self.trang == Trang::SuaDich {
+                    self.sua_dich.ve(ui);
+                } else {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| match self.trang {
+                            Trang::DichManHinh => self.trang_dich(ui),
+                            Trang::CaiDat => self.trang_cai_dat(ui),
+                            Trang::PhuDePhim => self.phu_de_phim.ve(ui),
+                            Trang::Video => self.phu_de_phim.ve_video(ui),
+                            Trang::VideoStudio => self.phu_de_phim.ve_studio(ui),
+                            Trang::VietHoaGame => self.viet_hoa.ve(ui),
+                            Trang::DoFile => self.viet_hoa.ve(ui),
+                            Trang::TuDong => self.tu_dong.ve(ui),
+                            Trang::SuaDich => unreachable!(),
+                            Trang::BanDo => self.ban_do.ve(ui),
+                            Trang::BoChu => self.bo_chu.ve(ui),
+                            Trang::Unity => self.unity.ve(ui),
+                            Trang::AiLocal => self.ai.ve(ui),
+                            Trang::KhoKienThuc => self.kho.ve(ui),
+                            Trang::GiongMau => self.giong_mau.ve(ui),
+                            Trang::LongTieng => self.long_tieng.ve(ui),
+                            Trang::CloneGiong => self.clone_giong.ve(ui),
+                            Trang::TrainGiong => self.train_giong.ve(ui),
+                        });
+                }
             });
     }
 

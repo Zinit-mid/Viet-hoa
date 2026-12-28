@@ -4,9 +4,11 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, RichText};
+use egui_table::{CellInfo, Column, HeaderCellInfo, HeaderRow, Table, TableDelegate};
 use serde_json::{Map, Value};
 
 use crate::duong_dan;
+use crate::kieu as k;
 use crate::viet_hoa::viec_dich::the_cua;
 
 struct Muc {
@@ -36,6 +38,7 @@ pub struct TrangSuaDich {
     thay_tim: String,
     thay_bang: String,
     ghi_td: bool,
+    mo_thay: bool,
     tb: String,
     td: TuDien,
 }
@@ -100,6 +103,7 @@ impl Default for TrangSuaDich {
             thay_tim: String::new(),
             thay_bang: String::new(),
             ghi_td: true,
+            mo_thay: false,
             tb: String::new(),
             td: TuDien::default(),
         }
@@ -249,20 +253,18 @@ impl TrangSuaDich {
     }
 
     pub fn ve(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Sửa bản dịch");
-        ui.label("Chọn game / phim đã dịch > tìm câu > sửa trực tiếp > Lưu. Câu đã sửa được giữ nguyên ở các lần dịch sau; thuật ngữ sai lặp lại thì dùng Tìm & thay hoặc từ điển sửa bản dịch.");
-        ui.add_space(6.0);
-
+        // Thanh tiêu đề + chọn nguồn gọn chuẩn Rerun Studio
         ui.horizontal_wrapped(|ui| {
-            ui.label("Nguồn:");
+            ui.label(k::dam("Sửa bản dịch").size(18.0).color(k::CHU));
+            ui.add_space(6.0);
             let ten = self
                 .chon
                 .map(|i| self.nguon[i].0.clone())
-                .unwrap_or_else(|| "chọn...".into());
+                .unwrap_or_else(|| "Chọn nguồn game / phim…".into());
             let mut moi = None;
             egui::ComboBox::from_id_salt("sd_nguon")
                 .selected_text(ten)
-                .width(360.0)
+                .width(320.0)
                 .show_ui(ui, |ui| {
                     for (i, (t, _)) in self.nguon.iter().enumerate() {
                         if ui.selectable_label(self.chon == Some(i), t).clicked() {
@@ -273,7 +275,7 @@ impl TrangSuaDich {
             if let Some(i) = moi {
                 self.mo(i);
             }
-            if ui.button("Mở file khác...").clicked() {
+            if k::pill_phu(ui, "Mở file khác…", true).clicked() {
                 if let Some(p) = rfd::FileDialog::new()
                     .add_filter("Bộ nhớ dịch", &["json"])
                     .pick_file()
@@ -283,43 +285,115 @@ impl TrangSuaDich {
                     self.mo(i);
                 }
             }
-            if ui.button("Quét lại").clicked() {
+            if k::pill_phu(ui, "Quét lại", true).clicked() {
                 self.nguon = tim_nguon();
                 self.chon = None;
                 self.muc.clear();
                 self.doi += 1;
             }
+            if k::chip(ui, self.mo_thay, "Tìm & thay").clicked() {
+                self.mo_thay = !self.mo_thay;
+            }
+            if k::chip(ui, self.td.mo, "Từ điển").clicked() {
+                self.td.mo = !self.td.mo;
+                if self.td.mo {
+                    (self.td.ten_rieng, self.td.sua) = nap_tu_dien();
+                }
+            }
         });
 
-        if !self.muc.is_empty() {
-            let sua = self.so_sua();
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Tìm:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.tim)
-                        .desired_width(260.0)
-                        .hint_text("chữ gốc hoặc bản dịch"),
-                );
-                crate::kieu::cong_tac(ui, &mut self.chi_sua, "chỉ câu vừa sửa");
-                crate::kieu::cong_tac(ui, &mut self.chi_giong, "chỉ câu giống bản gốc");
-                crate::kieu::cong_tac(ui, &mut self.chi_the, "chỉ câu lệch thẻ ⚠");
-                if ui
-                    .add_enabled(
-                        sua > 0,
-                        egui::Button::new(RichText::new(format!("Lưu ({sua} câu sửa)")).strong()),
+        if !self.tb.is_empty() {
+            ui.add_space(4.0);
+            ui.label(if self.tb.starts_with("Lỗi") {
+                RichText::new(&self.tb).size(12.5).color(k::LOI_CHU)
+            } else {
+                RichText::new(&self.tb).size(12.5).color(k::OK)
+            });
+        }
+
+        if self.td.mo {
+            ui.add_space(6.0);
+            the(ui, "TỪ ĐIỂN (áp dụng cho mọi lần dịch sau)", |ui| {
+                ui.columns(2, |cols| {
+                    cols[0].label(
+                        RichText::new("Tên riêng giữ nguyên tiếng Anh (mỗi dòng một tên):")
+                            .size(12.5)
+                            .color(k::CHU_PHU),
+                    );
+                    cols[0].add(
+                        egui::TextEdit::multiline(&mut self.td.ten_rieng)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY),
+                    );
+                    cols[1].label(
+                        RichText::new("Sửa bản dịch (mỗi dòng: chữ sai => chữ đúng):")
+                            .size(12.5)
+                            .color(k::CHU_PHU),
+                    );
+                    cols[1].add(
+                        egui::TextEdit::multiline(&mut self.td.sua)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                ui.add_space(6.0);
+                if k::pill(ui, "Lưu từ điển", k::TIM, true).clicked() {
+                    self.tb = match luu_tu_dien(&self.td.ten_rieng, &self.td.sua) {
+                        Ok(()) => "Đã lưu từ điển – dùng ngay cho các lần dịch sau (câu đã dịch rồi thì dùng Tìm & thay).".into(),
+                        Err(e) => format!("Lỗi: {e}"),
+                    };
+                }
+            });
+        }
+
+        if self.muc.is_empty() {
+            ui.add_space(16.0);
+            k::kinh_khung().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(
+                        "Chọn game hoặc phim đã dịch ở thanh trên để mở bảng sửa bản dịch (hỗ trợ hàng chục nghìn dòng mượt mà với egui_table).",
                     )
-                    .clicked()
+                    .color(k::CHU_PHU),
+                );
+            });
+            return;
+        }
+
+        ui.add_space(6.0);
+        let sua = self.so_sua();
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.tim)
+                    .desired_width(240.0)
+                    .hint_text("🔍 Tìm chữ gốc hoặc bản dịch…"),
+            );
+            k::cong_tac(ui, &mut self.chi_sua, "Vừa sửa");
+            k::cong_tac(ui, &mut self.chi_giong, "Giống gốc");
+            k::cong_tac(ui, &mut self.chi_the, "Lệch thẻ ⚠");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if k::pill(
+                    ui,
+                    &format!("Lưu ({sua} câu sửa)"),
+                    k::OK,
+                    sua > 0,
+                )
+                .clicked()
                 {
                     self.luu();
                 }
+                ui.label(
+                    RichText::new(format!("{} / {} câu", self.loc.len(), self.muc.len()))
+                        .family(egui::FontFamily::Monospace)
+                        .size(12.5)
+                        .color(k::CHU_MO),
+                );
             });
-            self.cap_nhat_loc();
-            ui.label(
-                RichText::new(format!("{} / {} câu", self.loc.len(), self.muc.len()))
-                    .small()
-                    .weak(),
-            );
+        });
+        self.cap_nhat_loc();
 
+        if self.mo_thay {
+            ui.add_space(6.0);
             the(
                 ui,
                 "TÌM & THAY HÀNG LOẠT (trong bản dịch tiếng Việt)",
@@ -327,13 +401,13 @@ impl TrangSuaDich {
                     ui.horizontal_wrapped(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.thay_tim)
-                                .desired_width(200.0)
+                                .desired_width(190.0)
                                 .hint_text("chữ sai"),
                         );
-                        ui.label("thành");
+                        ui.label(RichText::new("→").color(k::CHU_MO));
                         ui.add(
                             egui::TextEdit::singleline(&mut self.thay_bang)
-                                .desired_width(200.0)
+                                .desired_width(190.0)
                                 .hint_text("chữ đúng"),
                         );
                         let n = if self.thay_tim.is_empty() {
@@ -344,12 +418,14 @@ impl TrangSuaDich {
                                 .filter(|m| m.vi.contains(&self.thay_tim))
                                 .count()
                         };
-                        ui.label(format!("{n} câu có chữ này"));
-                        crate::kieu::cong_tac(ui, &mut self.ghi_td, "nhớ cho các lần dịch sau");
-                        if ui
-                            .add_enabled(n > 0, egui::Button::new("Thay tất cả"))
-                            .clicked()
-                        {
+                        ui.label(
+                            RichText::new(format!("{n} câu khớp"))
+                                .family(egui::FontFamily::Monospace)
+                                .size(12.5)
+                                .color(if n > 0 { k::VANG } else { k::CHU_MO }),
+                        );
+                        k::cong_tac(ui, &mut self.ghi_td, "Nhớ vào từ điển");
+                        if k::pill(ui, "Thay tất cả", k::CAM, n > 0).clicked() {
                             for m in &mut self.muc {
                                 if m.vi.contains(&self.thay_tim) {
                                     m.vi = m.vi.replace(&self.thay_tim, &self.thay_bang);
@@ -368,89 +444,151 @@ impl TrangSuaDich {
                     });
                 },
             );
+        }
 
-            let dong = ui.text_style_height(&egui::TextStyle::Body);
-            let cao = dong * 2.0 + 14.0;
-            let n = self.loc.len();
-            egui::ScrollArea::vertical()
-                .auto_shrink(false)
-                .max_height(ui.available_height() - 90.0)
-                .show_rows(ui, cao, n, |ui, r| {
-                    for k in r {
-                        let i = self.loc[k];
-                        let lech = the_cua(&self.muc[i].en) != the_cua(&self.muc[i].vi);
-                        ui.allocate_ui(egui::vec2(ui.available_width(), cao), |ui| {
-                            let m = &mut self.muc[i];
-                            ui.add(
-                                egui::Label::new(RichText::new(&m.en).small().weak()).truncate(),
-                            );
-                            ui.horizontal(|ui| {
-                                let sua = m.vi != m.goc;
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut m.vi)
-                                        .desired_width(ui.available_width() - 70.0),
-                                );
-                                if lech {
-                                    ui.label(RichText::new("⚠ thẻ").color(Color32::YELLOW))
-                                        .on_hover_text(
-                                            "Thẻ {..} <..> [..] khác bản gốc – game có thể lỗi",
-                                        );
-                                } else if sua {
-                                    ui.label(
-                                        RichText::new("đã sửa").small().color(Color32::LIGHT_GREEN),
-                                    );
-                                }
-                            });
-                        });
+        ui.add_space(6.0);
+
+        // Bảng hiệu năng cao chuẩn Rerun (egui_table) chiếm trọn chiều cao còn lại
+        let avail_w = ui.available_width().max(640.0);
+        let col_idx_w = 54.0;
+        let col_st_w = 96.0;
+        let col_text_w = ((avail_w - col_idx_w - col_st_w - 24.0) * 0.5).max(200.0);
+
+        egui::Frame::NONE
+            .fill(k::NEN_THE)
+            .stroke(egui::Stroke::new(1.0_f32, k::VIEN))
+            .corner_radius(egui::CornerRadius::same(6))
+            .show(ui, |ui| {
+                let mut delegate = BangDichDelegate {
+                    muc: &mut self.muc,
+                    loc: &self.loc,
+                };
+                Table::new()
+                    .id_salt("bang_sua_dich")
+                    .num_rows(delegate.loc.len() as u64)
+                    .columns(vec![
+                        Column::new(col_idx_w).range(44.0..=80.0).resizable(false),
+                        Column::new(col_text_w).range(160.0..=1200.0).resizable(true),
+                        Column::new(col_text_w).range(200.0..=1400.0).resizable(true),
+                        Column::new(col_st_w).range(80.0..=140.0).resizable(false),
+                    ])
+                    .num_sticky_cols(1)
+                    .headers(vec![HeaderRow::new(28.0)])
+                    .show(ui, &mut delegate);
+            });
+    }
+}
+
+struct BangDichDelegate<'a> {
+    muc: &'a mut [Muc],
+    loc: &'a [usize],
+}
+
+impl TableDelegate for BangDichDelegate<'_> {
+    fn header_cell_ui(&mut self, ui: &mut egui::Ui, cell: &HeaderCellInfo) {
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, k::NEN);
+        ui.painter().line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            egui::Stroke::new(1.0_f32, k::VIEN),
+        );
+        let label = match cell.col_range.start {
+            0 => "#",
+            1 => "BẢN GỐC",
+            2 => "BẢN DỊCH TIẾNG VIỆT",
+            3 => "TRẠNG THÁI",
+            _ => "",
+        };
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(8.0);
+            ui.label(
+                k::dam(label)
+                    .size(11.5)
+                    .color(k::CHU_MO)
+                    .extra_letter_spacing(0.6),
+            );
+        });
+    }
+
+    fn cell_ui(&mut self, ui: &mut egui::Ui, cell: &CellInfo) {
+        let row = cell.row_nr as usize;
+        let Some(&idx) = self.loc.get(row) else {
+            return;
+        };
+        let m = &mut self.muc[idx];
+        let sua = m.vi != m.goc;
+        let lech = the_cua(&m.en) != the_cua(&m.vi);
+
+        let rect = ui.max_rect();
+        let bg = if lech {
+            k::a(k::VANG, 22)
+        } else if sua {
+            k::a(k::OK, 16)
+        } else if row % 2 == 1 {
+            Color32::from_rgb(24, 24, 27)
+        } else {
+            k::NEN_THE
+        };
+        ui.painter().rect_filled(rect, 0.0, bg);
+        ui.painter().line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            egui::Stroke::new(0.5_f32, k::a(k::VIEN, 140)),
+        );
+
+        match cell.col_nr {
+            0 => {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(format!("{}", idx + 1))
+                            .family(egui::FontFamily::Monospace)
+                            .size(12.0)
+                            .color(k::CHU_MO),
+                    );
+                });
+            }
+            1 => {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    let resp = ui.add(
+                        egui::Label::new(RichText::new(&m.en).size(13.0).color(k::CHU_PHU))
+                            .truncate(),
+                    );
+                    if m.en.len() > 48 {
+                        resp.on_hover_text(&m.en);
                     }
                 });
-        }
-
-        the(
-            ui,
-            "TỪ ĐIỂN (áp dụng cho mọi lần dịch sau)",
-            |ui| {
-                if ui
-                    .button(if self.td.mo {
-                        "Ẩn"
+            }
+            2 => {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut m.vi)
+                            .frame(false)
+                            .desired_width((ui.available_width() - 8.0).max(80.0)),
+                    );
+                });
+            }
+            3 => {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    if lech {
+                        ui.label(RichText::new("⚠ lệch thẻ").size(12.0).color(k::VANG))
+                            .on_hover_text(
+                                "Thẻ {..} <..> [..] khác bản gốc – game có thể lỗi",
+                            );
+                    } else if sua {
+                        ui.label(RichText::new("● đã sửa").size(12.0).color(k::OK));
                     } else {
-                        "Mở / sửa từ điển"
-                    })
-                    .clicked()
-                {
-                    self.td.mo = !self.td.mo;
-                    if self.td.mo {
-                        (self.td.ten_rieng, self.td.sua) = nap_tu_dien();
+                        ui.label(RichText::new("○ gốc").size(12.0).color(k::CHU_MO));
                     }
-                }
-                if self.td.mo {
-                    ui.label("Tên riêng giữ nguyên tiếng Anh (mỗi dòng một tên):");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.td.ten_rieng)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.label("Sửa bản dịch (mỗi dòng: chữ sai => chữ đúng):");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.td.sua)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if ui.button("Lưu từ điển").clicked() {
-                        self.tb = match luu_tu_dien(&self.td.ten_rieng, &self.td.sua) {
-                        Ok(()) => "Đã lưu từ điển – dùng ngay cho các lần dịch sau (câu đã dịch rồi thì dùng Tìm & thay).".into(),
-                        Err(e) => format!("Lỗi: {e}"),
-                    };
-                    }
-                }
-            },
-        );
-        if !self.tb.is_empty() {
-            ui.label(if self.tb.starts_with("Lỗi") {
-                RichText::new(&self.tb).color(Color32::LIGHT_RED)
-            } else {
-                RichText::new(&self.tb)
-            });
+                });
+            }
+            _ => {}
         }
+    }
+
+    fn default_row_height(&self) -> f32 {
+        30.0
     }
 }

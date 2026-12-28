@@ -158,9 +158,10 @@ pub fn ve_dai_dau(ctx: &egui::Context) {
     egui::TopBottomPanel::top("tac_vu")
         .frame(
             egui::Frame::NONE
-                .fill(Color32::from_rgb(20, 20, 44))
-                .inner_margin(8.0),
+                .fill(crate::kieu::NEN_THE)
+                .inner_margin(egui::Margin::symmetric(14, 6)),
         )
+        .show_separator_line(true)
         .show(ctx, |ui| {
             for (k, a, giay) in &dang {
                 ui.horizontal(|ui| {

@@ -1,40 +1,55 @@
-//! Kiểu giao diện VIỆT HÓA (theo GiaoDien_VietHoa_ChoClaudeCode.md): nền tối có vệt sáng, mặt kính, font IBM Plex,
-//! nút viên thuốc, NÚT TIẾN ĐỘ đổ màu theo %, công tắc, chip. Chỉ theme tối.
+//! Hệ thiết kế giao diện VIỆT HÓA theo phong cách Rerun Studio (rerun-io/rerun `re_ui` dark theme):
+//! nền tối trung tính phân tầng (Gray 50..350), đường kẻ hairline 1px, bo góc 6px gọn gàng,
+//! mật độ thông tin cao chuẩn ứng dụng PC chuyên nghiệp.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui::{
-    self, epaint, Color32, FontFamily, FontId, Pos2, Rect, Response, RichText, Sense, Stroke,
-    TextStyle, Ui, Vec2,
+    self, epaint, Color32, CornerRadius, FontFamily, FontId, Margin, Pos2, Rect, Response,
+    RichText, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2,
 };
 
-// ---------------- màu ----------------
-pub const NEN: Color32 = Color32::from_rgb(15, 18, 27);
-pub const CHU: Color32 = Color32::from_rgb(244, 244, 244);
-pub const CHU_PHU: Color32 = Color32::from_rgb(198, 198, 198);
-pub const CHU_MO: Color32 = Color32::from_rgb(168, 168, 168);
-pub const XANH: Color32 = Color32::from_rgb(69, 137, 255);
-pub const XANH_SANG: Color32 = Color32::from_rgb(120, 169, 255);
-pub const CYAN: Color32 = Color32::from_rgb(109, 240, 255);
-pub const TIM: Color32 = Color32::from_rgb(156, 104, 242);
-pub const CAM: Color32 = Color32::from_rgb(255, 154, 60);
-pub const VANG: Color32 = Color32::from_rgb(245, 197, 66);
-pub const XANH_BIEN: Color32 = Color32::from_rgb(79, 195, 255);
-pub const OK: Color32 = Color32::from_rgb(66, 190, 101);
-pub const LOI: Color32 = Color32::from_rgb(250, 77, 86);
-pub const LOI_CHU: Color32 = Color32::from_rgb(255, 131, 137);
+// ---------------- Bảng màu Rerun Dark Studio (từ re_ui color_table.ron & dark_theme.ron) ----------------
+/// Nền sâu nhất / top bar / bottom bar (Rerun Gray.100)
+pub const NEN: Color32 = Color32::from_rgb(13, 13, 13);
+/// Nền panel chính (Rerun Gray.150)
+pub const NEN_PANEL: Color32 = Color32::from_rgb(20, 20, 22);
+/// Nền sidebar trái / inspector phải (Rerun Gray.125)
+pub const NEN_BEN: Color32 = Color32::from_rgb(17, 17, 19);
+/// Nền khối / card (Rerun Gray.200)
+pub const NEN_THE: Color32 = Color32::from_rgb(28, 28, 30);
+/// Nền bề mặt nổi / nút thường (Rerun Gray.250)
+pub const NEN_NUT: Color32 = Color32::from_rgb(39, 38, 38);
+/// Nền nút hover (Rerun Gray.300)
+pub const NEN_NUT_HOVER: Color32 = Color32::from_rgb(49, 48, 48);
+/// Nền ô nhập (Rerun Gray.50)
+pub const NEN_NHAP: Color32 = Color32::from_rgb(11, 11, 12);
+/// Đường kẻ phân tách hairline (Rerun divider_stroke #353434)
+pub const VIEN: Color32 = Color32::from_rgb(53, 52, 52);
+/// Viền control (Rerun control_stroke #434242)
+pub const VIEN_NUT: Color32 = Color32::from_rgb(67, 66, 66);
+
+/// Màu chữ phân cấp (Rerun Gray.900 / Gray.700 / Gray.500)
+pub const CHU: Color32 = Color32::from_rgb(235, 235, 237);
+pub const CHU_PHU: Color32 = Color32::from_rgb(184, 184, 188);
+pub const CHU_MO: Color32 = Color32::from_rgb(130, 127, 127);
+
+/// Màu nhấn chức năng (giữ nguyên tên hằng số để tương thích toàn bộ 19 module)
+pub const XANH: Color32 = Color32::from_rgb(59, 130, 246);
+pub const XANH_SANG: Color32 = Color32::from_rgb(96, 165, 250);
+pub const CYAN: Color32 = Color32::from_rgb(56, 189, 248);
+pub const TIM: Color32 = Color32::from_rgb(139, 92, 246);
+pub const CAM: Color32 = Color32::from_rgb(245, 158, 11);
+pub const VANG: Color32 = Color32::from_rgb(234, 179, 8);
+pub const XANH_BIEN: Color32 = Color32::from_rgb(56, 189, 248);
+pub const OK: Color32 = Color32::from_rgb(34, 197, 94);
+pub const LOI: Color32 = Color32::from_rgb(239, 68, 68);
+pub const LOI_CHU: Color32 = Color32::from_rgb(248, 113, 113);
 
 pub fn a(c: Color32, alpha: u8) -> Color32 {
     rgba(c.r(), c.g(), c.b(), alpha)
-}
-
-fn kinh_nen() -> Color32 {
-    rgba(29, 34, 48, 245)
-}
-fn kinh_vien() -> Color32 {
-    rgba(180, 197, 232, 58)
 }
 
 // ---------------- cài đặt giao diện ----------------
@@ -142,7 +157,7 @@ pub fn ap_dung(ctx: &egui::Context) {
     );
     chen(&mut f, dam_ho(), &["plex_dam", "plex", "viet"]);
     chen(&mut f, nhe_ho(), &["plex_nhe", "plex", "viet"]);
-    // font dự phòng của egui (emoji, ký hiệu) nằm sau
+
     for ho in [dam_ho(), nhe_ho()] {
         let e = f.families.get_mut(&ho).unwrap();
         for t in ["Hack", "NotoEmoji-Regular", "emoji-icon-font"] {
@@ -151,7 +166,7 @@ pub fn ap_dung(ctx: &egui::Context) {
             }
         }
     }
-    // biểu tượng nút trình phát lấy từ font của Windows (không có thì dùng ký hiệu dự phòng của egui)
+
     let mut bt = Vec::new();
     if let Some(b) = file_font_bieu_tuong().and_then(|p| std::fs::read(p).ok()) {
         f.font_data
@@ -163,83 +178,96 @@ pub fn ap_dung(ctx: &egui::Context) {
     ctx.set_fonts(f);
 
     ctx.style_mut(|s| {
-        // cỡ chữ ≥ 14 (mục 2 của thiết kế)
+        // Typography mật độ cao chuẩn Rerun Studio
         s.text_styles
-            .insert(TextStyle::Body, FontId::new(16.0, FontFamily::Proportional));
+            .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
         s.text_styles
-            .insert(TextStyle::Button, FontId::new(17.0, dam_ho()));
+            .insert(TextStyle::Button, FontId::new(13.5, dam_ho()));
         s.text_styles.insert(
             TextStyle::Small,
-            FontId::new(14.0, FontFamily::Proportional),
+            FontId::new(12.5, FontFamily::Proportional),
         );
         s.text_styles.insert(
             TextStyle::Monospace,
-            FontId::new(15.0, FontFamily::Monospace),
+            FontId::new(13.0, FontFamily::Monospace),
         );
         s.text_styles
-            .insert(TextStyle::Heading, FontId::new(38.0, nhe_ho()));
-        s.spacing.item_spacing = Vec2::new(10.0, 10.0);
-        s.spacing.button_padding = Vec2::new(22.0, 11.0);
-        s.spacing.slider_rail_height = 8.0;
-        s.visuals.handle_shape = egui::style::HandleShape::Circle;
-        s.spacing.interact_size = Vec2::new(40.0, 36.0);
-        s.spacing.combo_width = 220.0;
-        s.spacing.scroll.bar_width = 8.0;
+            .insert(TextStyle::Heading, FontId::new(22.0, dam_ho()));
+
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.spacing.button_padding = Vec2::new(12.0, 6.0);
+        s.spacing.slider_rail_height = 4.0;
+        s.spacing.interact_size = Vec2::new(32.0, 28.0);
+        s.spacing.combo_width = 210.0;
+        s.spacing.scroll.bar_width = 6.0;
+        s.spacing.scroll.floating = true;
 
         let v = &mut s.visuals;
         *v = egui::Visuals::dark();
-        v.panel_fill = Color32::TRANSPARENT;
-        v.window_fill = Color32::from_rgb(4, 44, 92);
-        v.window_stroke = Stroke::new(1.0_f32, kinh_vien());
-        v.window_corner_radius = egui::CornerRadius::same(24);
-        v.menu_corner_radius = egui::CornerRadius::same(16);
-        v.extreme_bg_color = rgba(0, 0, 0, 90); // ô nhập
-        v.faint_bg_color = rgba(255, 255, 255, 8);
+        v.handle_shape = egui::style::HandleShape::Circle;
+        v.panel_fill = NEN_PANEL;
+        v.window_fill = Color32::from_rgb(24, 24, 26);
+        v.window_stroke = Stroke::new(1.0_f32, VIEN_NUT);
+        v.window_corner_radius = CornerRadius::same(8);
+        v.menu_corner_radius = CornerRadius::same(6);
+        v.extreme_bg_color = NEN_NHAP;
+        v.faint_bg_color = Color32::from_rgb(24, 24, 26);
         v.override_text_color = Some(CHU);
-        v.hyperlink_color = CYAN;
-        v.selection.bg_fill = Color32::from_rgb(62, 34, 124);
-        v.selection.stroke = Stroke::new(1.5_f32, a(TIM, 235));
-        let bo = egui::CornerRadius::same(26);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, kinh_vien());
-        v.widgets.noninteractive.corner_radius = bo;
+        v.hyperlink_color = XANH_SANG;
+        v.selection.bg_fill = a(XANH, 72);
+        v.selection.stroke = Stroke::new(1.0_f32, XANH_SANG);
+
+        let bo = CornerRadius::same(6);
+        v.widgets.noninteractive.bg_fill = NEN_THE;
+        v.widgets.noninteractive.weak_bg_fill = NEN_THE;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, VIEN);
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, CHU);
-        v.widgets.inactive.bg_fill = rgba(3, 38, 80, 235);
-        v.widgets.inactive.weak_bg_fill = rgba(3, 38, 80, 235);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, rgba(150, 225, 255, 130));
+        v.widgets.noninteractive.corner_radius = bo;
+
+        v.widgets.inactive.bg_fill = NEN_NUT;
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(33, 33, 35);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, VIEN_NUT);
         v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, CHU);
         v.widgets.inactive.corner_radius = bo;
-        v.widgets.hovered.bg_fill = rgba(6, 66, 128, 245);
-        v.widgets.hovered.weak_bg_fill = rgba(6, 66, 128, 245);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, a(TIM, 200));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, CHU);
+
+        v.widgets.hovered.bg_fill = NEN_NUT_HOVER;
+        v.widgets.hovered.weak_bg_fill = NEN_NUT_HOVER;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(92, 92, 96));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.hovered.corner_radius = bo;
-        v.widgets.active.bg_fill = rgba(8, 84, 156, 250);
-        v.widgets.active.weak_bg_fill = rgba(8, 84, 156, 250);
-        v.widgets.active.bg_stroke = Stroke::new(1.5_f32, TIM);
-        v.widgets.active.fg_stroke = Stroke::new(1.5_f32, CHU);
+
+        v.widgets.active.bg_fill = Color32::from_rgb(58, 58, 62);
+        v.widgets.active.weak_bg_fill = Color32::from_rgb(58, 58, 62);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, XANH_SANG);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.active.corner_radius = bo;
+
+        v.widgets.open.bg_fill = Color32::from_rgb(44, 44, 48);
+        v.widgets.open.weak_bg_fill = Color32::from_rgb(44, 44, 48);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, XANH);
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.open.corner_radius = bo;
-        v.widgets.open.bg_fill = rgba(255, 255, 255, 30);
     });
 }
 
-/// Màu nền cửa sổ (đằng sau mọi thứ).
+/// Màu nền cửa sổ (Rerun Gray.100).
 pub fn mau_nen() -> [f32; 4] {
-    [15.0 / 255.0, 18.0 / 255.0, 27.0 / 255.0, 1.0]
+    [13.0 / 255.0, 13.0 / 255.0, 13.0 / 255.0, 1.0]
 }
 
-/// Ánh sáng nền nhẹ, tắt được trong Cài đặt.
+/// Nền studio tối sạch sẽ; khi bật "ánh sáng nền" chỉ thêm vầng rất nhẹ để giữ chiều sâu tinh tế.
 pub fn nen_anh_sang(ctx: &egui::Context) {
+    let r = ctx.screen_rect();
+    let p = ctx.layer_painter(egui::LayerId::background());
+    p.rect_filled(r, 0.0, NEN);
     if !anh_sang_bat() {
         return;
     }
-    let r = ctx.screen_rect();
-    let p = ctx.layer_painter(egui::LayerId::background());
     let (w, h) = (r.width(), r.height());
     let vet = |tam: Pos2, ban_kinh: f32, mau: Color32| {
         let mut m = epaint::Mesh::default();
         m.colored_vertex(tam, mau);
-        let n = 48;
+        let n = 36;
         for i in 0..=n {
             let g = i as f32 / n as f32 * std::f32::consts::TAU;
             m.colored_vertex(tam + Vec2::angled(g) * ban_kinh, Color32::TRANSPARENT);
@@ -250,16 +278,14 @@ pub fn nen_anh_sang(ctx: &egui::Context) {
         p.add(epaint::Shape::mesh(m));
     };
     let at = |fx: f32, fy: f32| Pos2::new(r.left() + w * fx, r.top() + h * fy);
-    p.rect_filled(r, 0.0, NEN);
     let b = w.max(h);
-    vet(at(0.12, 0.0), b * 0.58, rgba(85, 68, 178, 58));
-    vet(at(0.95, 0.82), b * 0.48, rgba(26, 125, 150, 36));
+    vet(at(0.18, 0.0), b * 0.45, a(mau_vien(), 14));
 }
 
-// ---------------- khối kính ----------------
-static MAU_VIEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0xFFB98AFF);
+// ---------------- khung & thẻ kiểu Rerun Studio ----------------
+static MAU_VIEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0xFF3B82F6);
 
-/// Màu viền sáng của khối kính (theo chức năng của trang đang mở).
+/// Màu nhấn (accent) của nhóm chức năng đang mở.
 pub fn dat_mau_vien(c: Color32) {
     MAU_VIEN.store(
         u32::from_be_bytes([c.a(), c.r(), c.g(), c.b()]),
@@ -267,40 +293,82 @@ pub fn dat_mau_vien(c: Color32) {
     );
 }
 
-fn mau_vien() -> Color32 {
+pub fn mau_vien() -> Color32 {
     let [_, r, g, b] = MAU_VIEN.load(Ordering::Relaxed).to_be_bytes();
     Color32::from_rgb(r, g, b)
 }
 
+/// Khung thẻ phẳng chuẩn Rerun (nền Gray.200, viền 1px Gray.300, bo 6px).
 pub fn kinh_khung() -> egui::Frame {
-    let m = mau_vien();
     egui::Frame::NONE
-        .fill(kinh_nen())
-        .stroke(Stroke::new(1.0_f32, a(m, 62)))
-        .corner_radius(egui::CornerRadius::same(16))
-        .inner_margin(egui::Margin::same(18))
-        .shadow(epaint::Shadow {
-            offset: [0, 4],
-            blur: 14,
-            spread: 0,
-            color: a(Color32::BLACK, 42),
-        })
+        .fill(NEN_THE)
+        .stroke(Stroke::new(1.0_f32, VIEN))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(14))
 }
 
-/// Khối kính có tiêu đề (thẻ). Nếu thanh bên yêu cầu cuộn tới khối này thì cuộn tới.
+/// Khung cho top bar Rerun (Gray.100).
+pub fn khung_thanh_tren() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(NEN)
+        .inner_margin(Margin::symmetric(12, 6))
+}
+
+/// Khung cho bottom status bar Rerun (Gray.100).
+pub fn khung_thanh_duoi() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(NEN)
+        .inner_margin(Margin::symmetric(14, 5))
+}
+
+/// Khung cho sidebar trái / inspector phải Rerun (Gray.125).
+pub fn khung_panel_ben() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(NEN_BEN)
+        .inner_margin(Margin::same(10))
+}
+
+/// Khung cho vùng làm việc chính Rerun (Gray.150).
+pub fn khung_trung_tam() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(NEN_PANEL)
+        .inner_margin(Margin::symmetric(16, 12))
+}
+
+/// Header phần (section header) kiểu Rerun cho sidebar/inspector.
+pub fn tieu_de_phan(ui: &mut Ui, tieu_de: &str, mau: Color32) {
+    ui.horizontal(|ui| {
+        let (dot, _) = ui.allocate_exact_size(Vec2::new(6.0, 6.0), Sense::hover());
+        ui.painter().circle_filled(dot.center(), 3.0, mau);
+        ui.label(
+            dam(tieu_de)
+                .size(11.5)
+                .color(CHU_MO)
+                .extra_letter_spacing(0.8),
+        );
+    });
+}
+
+/// Khối nội dung chuẩn Rerun Studio: tiêu đề gọn + hairline divider + nội dung.
+/// Nếu thanh bên yêu cầu cuộn tới khối này thì cuộn tới.
 pub fn khoi(ui: &mut Ui, tieu_de: &str, noi: impl FnOnce(&mut Ui)) {
+    let accent = mau_vien();
     let r = kinh_khung().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            let (mark, _) = ui.allocate_exact_size(Vec2::new(4.0, 19.0), Sense::hover());
-            ui.painter().rect_filled(mark, 2.0, mau_vien());
-            ui.label(dam(tieu_de).size(20.0).color(CHU));
+        ui.horizontal(|ui| {
+            let (mark, _) = ui.allocate_exact_size(Vec2::new(3.0, 15.0), Sense::hover());
+            ui.painter().rect_filled(mark, 1.5, accent);
+            ui.label(dam(tieu_de).size(14.0).color(CHU));
         });
+        ui.add_space(4.0);
+        let (line_rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().rect_filled(line_rect, 0.0, a(VIEN, 180));
         ui.add_space(8.0);
         noi(ui);
     });
     cuon_neu_can(ui, tieu_de, &r.response);
-    ui.add_space(14.0);
+    ui.add_space(10.0);
 }
 
 fn cuon_neu_can(ui: &Ui, tieu_de: &str, r: &Response) {
@@ -319,7 +387,7 @@ pub fn yeu_cau_cuon(ctx: &egui::Context, t: &str) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("cuon_den"), t.to_string()));
 }
 
-// ---------------- nút kính neon ----------------
+// ---------------- nút chuẩn Rerun Studio ----------------
 /// Biểu tượng (glyph) hợp với nhãn nút.
 pub fn icon_cho(nhan: &str) -> &'static str {
     let n = nhan.to_lowercase();
@@ -347,151 +415,17 @@ pub fn icon_cho(nhan: &str) -> &'static str {
     }
 }
 
-/// Nền nút kính đen có quầng sáng màu (viền neon như ảnh mẫu). `cuong` 0..1.5 = độ sáng.
-fn ve_neon(p: &egui::Painter, rect: Rect, mau: Color32, cuong: f32) {
-    let br = rect.height() / 2.0;
-    for (e, al) in [(9.0f32, 9.0f32), (5.0, 15.0), (2.5, 26.0)] {
-        p.rect_filled(
-            rect.expand(e),
-            br + e,
-            a(mau, (al * cuong).min(120.0) as u8),
-        );
-    }
-    p.rect_filled(rect, br, Color32::from_rgb(10, 6, 20));
-    // ánh sáng màu ở nửa dưới
-    for i in 0..7 {
-        let hh = rect.height() * 0.5 * (1.0 - i as f32 / 7.0);
-        let r = Rect::from_min_max(
-            Pos2::new(rect.left() + br * 0.55, rect.bottom() - 3.0 - hh),
-            Pos2::new(rect.right() - br * 0.55, rect.bottom() - 3.0),
-        );
-        p.rect_filled(
-            r,
-            (br * 0.7).min(hh / 2.0 + 2.0),
-            a(mau, (11.0 * cuong).min(60.0) as u8),
-        );
-    }
-    // bóng kính phía trên + viền trong mờ
-    let g = Rect::from_min_max(
-        Pos2::new(rect.left() + br * 0.7, rect.top() + 4.0),
-        Pos2::new(rect.right() - br * 0.7, rect.center().y - 2.0),
-    );
-    p.rect_filled(g, 10.0, rgba(255, 255, 255, 16));
-    p.rect_stroke(
-        rect.shrink(4.5),
-        br - 4.5,
-        Stroke::new(1.0_f32, rgba(255, 255, 255, 34)),
-        egui::StrokeKind::Inside,
-    );
-}
-
-/// Màu phụ đi cùng màu chính để viền đổi màu dần (trái = phụ → phải = chính), như nút mẫu.
-fn mau_phu(m: Color32) -> Color32 {
-    if m == TIM {
-        Color32::from_rgb(70, 130, 255)
-    } else if m == CAM {
-        Color32::from_rgb(255, 70, 70)
-    } else if m == VANG {
-        Color32::from_rgb(255, 140, 50)
-    } else if m == XANH_BIEN {
-        Color32::from_rgb(150, 100, 255)
-    } else if m == OK {
-        Color32::from_rgb(60, 220, 255)
-    } else if m == LOI {
-        Color32::from_rgb(255, 150, 60)
-    } else if m == CYAN {
-        Color32::from_rgb(110, 140, 255)
-    } else {
-        Color32::from_rgb(150, 100, 255)
-    }
-}
-
-/// Điểm + pháp tuyến ngoài dọc đường viền hình viên thuốc (theo chiều kim đồng hồ từ cạnh trên bên trái).
-fn duong_vien(rc: Rect) -> Vec<(Pos2, Vec2)> {
-    let br = rc.height() / 2.0;
-    let (cl, cr, cy) = (rc.left() + br, rc.right() - br, rc.center().y);
-    let mut v = Vec::new();
-    let (nb, nd) = (22, 14);
-    for i in 0..=nd {
-        let x = cl + (cr - cl) * i as f32 / nd as f32;
-        v.push((Pos2::new(x, rc.top()), Vec2::new(0.0, -1.0)));
-    }
-    for i in 1..nb {
-        let g = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / nb as f32;
-        let d = Vec2::new(g.cos(), g.sin());
-        v.push((Pos2::new(cr, cy) + d * br, d));
-    }
-    for i in 0..=nd {
-        let x = cr - (cr - cl) * i as f32 / nd as f32;
-        v.push((Pos2::new(x, rc.bottom()), Vec2::new(0.0, 1.0)));
-    }
-    for i in 1..nb {
-        let g = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / nb as f32;
-        let d = Vec2::new(g.cos(), g.sin());
-        v.push((Pos2::new(cl, cy) + d * br, d));
-    }
-    v
-}
-
-/// Viền neon đổi màu dần theo chiều ngang (c_trai → c_phai).
-fn gradient_vien(p: &egui::Painter, rect: Rect, c_trai: Color32, c_phai: Color32, dam: f32) {
-    let rc = rect.shrink(dam / 2.0);
-    let pts = duong_vien(rc);
-    let mut m = epaint::Mesh::default();
-    let w = rc.width().max(1.0);
-    for (pt, n) in &pts {
-        let t = ((pt.x - rc.left()) / w).clamp(0.0, 1.0);
-        let c = lerp_mau(c_trai, c_phai, t);
-        m.colored_vertex(*pt - *n * (dam / 2.0), c);
-        m.colored_vertex(*pt + *n * (dam / 2.0), c);
-    }
-    let k = pts.len() as u32;
-    for i in 0..k {
-        let (a0, a1) = (i * 2, ((i + 1) % k) * 2);
-        m.add_triangle(a0, a0 + 1, a1);
-        m.add_triangle(a0 + 1, a1 + 1, a1);
-    }
-    p.add(epaint::Shape::mesh(m));
-}
-
-fn ve_vien(p: &egui::Painter, rect: Rect, mau: Color32, al: u8, focus: bool) {
-    if focus {
-        p.rect_stroke(
-            rect,
-            rect.height() / 2.0,
-            Stroke::new(2.5_f32, Color32::WHITE),
-            egui::StrokeKind::Inside,
-        );
-    } else {
-        gradient_vien(p, rect, a(mau_phu(mau), al), a(mau, al), 2.2);
-    }
-}
-
-/// Ô biểu tượng tròn ở đầu nút.
-fn ve_icon(p: &egui::Painter, rect: Rect, glyph: &str, mau_chu: Color32) {
-    let br = rect.height() / 2.0;
-    let tam = Pos2::new(rect.left() + br, rect.center().y);
-    p.circle_filled(tam, br - 8.0, rgba(255, 255, 255, 14));
-    p.circle_stroke(tam, br - 8.0, Stroke::new(1.2_f32, rgba(255, 255, 255, 85)));
-    p.text(
-        tam,
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        FontId::new(19.0, FontFamily::Proportional),
-        mau_chu,
-    );
-}
-
-fn rong_nut(ui: &Ui, nhan: &str, cao: f32, co_icon: bool) -> f32 {
+fn rong_nut(ui: &Ui, nhan: &str, co_icon: bool) -> f32 {
     let gal = ui
         .painter()
-        .layout_no_wrap(nhan.to_string(), FontId::new(17.0, dam_ho()), CHU);
-    (gal.size().x + 34.0 + if co_icon { cao + 4.0 } else { 18.0 }).max(150.0)
+        .layout_no_wrap(nhan.to_string(), FontId::new(13.5, dam_ho()), CHU);
+    (gal.size().x + if co_icon { 42.0 } else { 24.0 }).max(88.0)
 }
 
-/// Nút kính neon có biểu tượng, viền / quầng sáng màu `mau`. Cao 52.
+/// Nút hành động chính chuẩn Rerun: phẳng, sắc nét, bo 6px, cao 32px, màu nhấn `mau`.
 pub fn pill(ui: &mut Ui, nhan: &str, mau: Color32, bat: bool) -> Response {
-    let size = Vec2::new(rong_nut(ui, nhan, 52.0, true), 52.0);
+    let cao = 32.0;
+    let size = Vec2::new(rong_nut(ui, nhan, true), cao);
     let (rect, ph) =
         ui.allocate_exact_size(size, if bat { Sense::click() } else { Sense::hover() });
     let ph = ph.on_hover_cursor(if bat {
@@ -500,101 +434,130 @@ pub fn pill(ui: &mut Ui, nhan: &str, mau: Color32, bat: bool) -> Response {
         egui::CursorIcon::Default
     });
     let p = ui.painter();
-    let cuong = if !bat {
-        0.3
+    let fill = if !bat {
+        Color32::from_rgb(30, 30, 32)
+    } else if ph.is_pointer_button_down_on() {
+        a(mau, 92)
     } else if ph.hovered() {
-        1.5
+        a(mau, 64)
     } else {
-        1.0
+        a(mau, 40)
     };
-    ve_neon(p, rect, mau, cuong);
-    ve_vien(p, rect, mau, if bat { 235 } else { 80 }, ph.has_focus());
-    ve_icon(p, rect, icon_cho(nhan), if bat { CHU } else { CHU_MO });
+    let stroke_col = if !bat {
+        VIEN
+    } else if ph.has_focus() {
+        Color32::WHITE
+    } else if ph.hovered() {
+        a(mau, 230)
+    } else {
+        a(mau, 165)
+    };
+    p.rect_filled(rect, 6.0, fill);
+    p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, stroke_col), StrokeKind::Inside);
+
+    let fg = if bat { CHU } else { CHU_MO };
     p.text(
-        Pos2::new(rect.left() + 52.0 + 4.0, rect.center().y),
+        Pos2::new(rect.left() + 14.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        icon_cho(nhan),
+        FontId::new(13.0, FontFamily::Proportional),
+        if bat { mau } else { CHU_MO },
+    );
+    p.text(
+        Pos2::new(rect.left() + 27.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         nhan,
-        FontId::new(17.0, dam_ho()),
-        if bat { CHU } else { CHU_MO },
+        FontId::new(13.5, dam_ho()),
+        fg,
     );
     ph
 }
 
-/// Nút phụ: kính đen, viền mảnh tím nhạt (không quầng sáng).
+/// Nút phụ chuẩn Rerun: nền Gray.250, viền 1px Gray.350, bo 6px, cao 30px.
 pub fn pill_phu(ui: &mut Ui, nhan: &str, bat: bool) -> Response {
     let gal = ui
         .painter()
-        .layout_no_wrap(nhan.to_string(), FontId::new(16.0, dam_ho()), CHU);
-    let size = Vec2::new((gal.size().x + 40.0).max(96.0), 44.0);
+        .layout_no_wrap(nhan.to_string(), FontId::new(13.0, dam_ho()), CHU);
+    let size = Vec2::new((gal.size().x + 24.0).max(76.0), 30.0);
     let (rect, ph) =
         ui.allocate_exact_size(size, if bat { Sense::click() } else { Sense::hover() });
-    let br = rect.height() / 2.0;
     let p = ui.painter();
-    p.rect_filled(
-        rect,
-        br,
-        Color32::from_rgb(
-            if ph.hovered() && bat { 22 } else { 12 },
-            10,
-            if ph.hovered() && bat { 44 } else { 30 },
-        ),
-    );
-    p.rect_stroke(
-        rect,
-        br,
-        Stroke::new(1.4_f32, a(TIM, if bat { 150 } else { 60 })),
-        egui::StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        rect.shrink(3.5),
-        br - 3.5,
-        Stroke::new(1.0_f32, rgba(255, 255, 255, 26)),
-        egui::StrokeKind::Inside,
-    );
+    let fill = if !bat {
+        Color32::from_rgb(26, 26, 28)
+    } else if ph.is_pointer_button_down_on() {
+        Color32::from_rgb(56, 56, 60)
+    } else if ph.hovered() {
+        NEN_NUT_HOVER
+    } else {
+        NEN_NUT
+    };
+    let stroke_col = if !bat {
+        VIEN
+    } else if ph.hovered() {
+        Color32::from_rgb(95, 95, 100)
+    } else {
+        VIEN_NUT
+    };
+    p.rect_filled(rect, 6.0, fill);
+    p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, stroke_col), StrokeKind::Inside);
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         nhan,
-        FontId::new(16.0, dam_ho()),
+        FontId::new(13.0, dam_ho()),
         if bat { CHU } else { CHU_MO },
     );
-    ph.on_hover_cursor(egui::CursorIcon::PointingHand)
+    ph.on_hover_cursor(if bat {
+        egui::CursorIcon::PointingHand
+    } else {
+        egui::CursorIcon::Default
+    })
 }
 
-/// Nút nguy hiểm (neon đỏ).
+/// Nút nguy hiểm chuẩn Rerun: đỏ tinh tế, bo 6px, cao 30px.
 pub fn pill_nguy_hiem(ui: &mut Ui, nhan: &str, bat: bool) -> Response {
-    let size = Vec2::new(rong_nut(ui, nhan, 48.0, true), 48.0);
+    let size = Vec2::new(rong_nut(ui, nhan, true), 30.0);
     let (rect, ph) =
         ui.allocate_exact_size(size, if bat { Sense::click() } else { Sense::hover() });
     let p = ui.painter();
-    ve_neon(
-        p,
+    let fill = if !bat {
+        Color32::from_rgb(32, 24, 24)
+    } else if ph.hovered() {
+        a(LOI, 62)
+    } else {
+        a(LOI, 34)
+    };
+    p.rect_filled(rect, 6.0, fill);
+    p.rect_stroke(
         rect,
-        LOI,
-        if !bat {
-            0.3
-        } else if ph.hovered() {
-            1.4
-        } else {
-            0.9
-        },
+        6.0,
+        Stroke::new(1.0_f32, a(LOI, if bat { 170 } else { 70 })),
+        StrokeKind::Inside,
     );
-    ve_vien(p, rect, LOI, 230, false);
-    ve_icon(p, rect, "✖", LOI_CHU);
     p.text(
-        Pos2::new(rect.left() + 48.0 + 4.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        nhan,
-        FontId::new(16.0, dam_ho()),
+        Pos2::new(rect.left() + 14.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        "✖",
+        FontId::new(12.0, FontFamily::Proportional),
         LOI_CHU,
     );
-    ph.on_hover_cursor(egui::CursorIcon::PointingHand)
+    p.text(
+        Pos2::new(rect.left() + 26.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        nhan,
+        FontId::new(13.0, dam_ho()),
+        if bat { LOI_CHU } else { CHU_MO },
+    );
+    ph.on_hover_cursor(if bat {
+        egui::CursorIcon::PointingHand
+    } else {
+        egui::CursorIcon::Default
+    })
 }
 
 // ---------------- NÚT TIẾN ĐỘ ----------------
-/// Nút việc dài (kính neon): màu đổ đầy từ trái sang phải theo % THẬT (từ thanh tiến trình toàn cục), không hiệu ứng chạy vòng.
-/// Chờ → "Đang … 37%" → "Xong 100%" (xanh lá ~2,2 s) / "Lỗi – bấm để xem". Bấm khi đang chạy = dừng.
-/// `khoa`: khóa nguồn tiến trình đã đăng ký (xem `tien_trinh::dang_ky`). → true khi người dùng bấm BẮT ĐẦU việc.
+/// Nút việc dài chuẩn Rerun Studio: đổ màu tiến độ phẳng từ trái sang phải theo % THẬT.
+/// Chờ → "Đang … 37%" → "Xong 100%" / "Lỗi – bấm để xem". Bấm khi đang chạy = dừng.
 pub fn nut_tien_do(
     ui: &mut Ui,
     khoa: &'static str,
@@ -649,9 +612,10 @@ pub fn nut_tien_do(
         Tt::Loi => "✖",
         _ => icon_cho(nhan),
     };
+    let cao = 34.0;
     let size = Vec2::new(
-        rong_nut(ui, &chu, 56.0, true).max(rong_nut(ui, nhan, 56.0, true)),
-        56.0,
+        rong_nut(ui, &chu, true).max(rong_nut(ui, nhan, true)),
+        cao,
     );
     let sense = match tt {
         Tt::Khoa => Sense::hover(),
@@ -665,7 +629,6 @@ pub fn nut_tien_do(
             Sense::hover()
         },
     );
-    let ban_kinh = rect.height() / 2.0;
     let mau_hien = match tt {
         Tt::Xong => OK,
         Tt::Loi => LOI,
@@ -674,22 +637,19 @@ pub fn nut_tien_do(
     let sang = matches!(tt, Tt::Chay(_));
     let hoat = bat || !matches!(tt, Tt::Cho);
     let p = ui.painter();
-    ve_neon(
-        p,
-        rect,
-        mau_hien,
-        if sang || matches!(tt, Tt::Xong | Tt::Loi) {
-            1.5
-        } else if !hoat {
-            0.3
-        } else if ph.hovered() {
-            1.5
-        } else {
-            1.0
-        },
-    );
 
-    // phần đổ màu theo % (nằm trong viền)
+    let bg = if !hoat {
+        Color32::from_rgb(28, 28, 30)
+    } else if sang || matches!(tt, Tt::Xong | Tt::Loi) {
+        Color32::from_rgb(24, 24, 28)
+    } else if ph.hovered() {
+        a(mau_hien, 58)
+    } else {
+        a(mau_hien, 36)
+    };
+    p.rect_filled(rect, 6.0, bg);
+
+    // phần đổ màu tiến độ phẳng bên trong
     let phan = match tt {
         Tt::Chay(Some(x)) => x.clamp(0.0, 1.0),
         Tt::Xong => 1.0,
@@ -701,72 +661,46 @@ pub fn nut_tien_do(
         _ => 0.0,
     };
     if phan > 0.0 {
-        let trong = rect.shrink(3.0);
-        let br = trong.height() / 2.0;
-        let w = (trong.width() * phan).max(br * 2.0).min(trong.width());
+        let trong = rect.shrink(1.0);
+        let w = (trong.width() * phan).max(6.0).min(trong.width());
         let r2 = Rect::from_min_size(trong.min, Vec2::new(w, trong.height()));
-        let mut m = epaint::Mesh::default();
-        let (c1, c2) = (a(mau_hien, 0x44), a(mau_hien, 0xA0));
-        let n = 24;
-        let mut tren = Vec::new();
-        let mut duoi = Vec::new();
-        for i in 0..=n {
-            let t = i as f32 / n as f32;
-            let x = r2.left() + t * r2.width();
-            let dx = if x < trong.left() + br {
-                trong.left() + br - x
-            } else if x > trong.right() - br {
-                x - (trong.right() - br)
-            } else {
-                0.0
-            };
-            let dy = (br * br - dx * dx).max(0.0).sqrt();
-            let mx = lerp_mau(c1, c2, t);
-            tren.push((Pos2::new(x, trong.center().y - dy), mx));
-            duoi.push((Pos2::new(x, trong.center().y + dy), mx));
-        }
-        for i in 0..=n {
-            m.colored_vertex(tren[i].0, tren[i].1);
-            m.colored_vertex(duoi[i].0, duoi[i].1);
-        }
-        for i in 0..n as u32 {
-            let b = i * 2;
-            m.add_triangle(b, b + 1, b + 2);
-            m.add_triangle(b + 1, b + 3, b + 2);
-        }
-        p.add(epaint::Shape::mesh(m));
+        p.rect_filled(r2, 5.0, a(mau_hien, 95));
         if phan < 0.999 {
             p.line_segment(
                 [
-                    Pos2::new(r2.right(), trong.top() + 6.0),
-                    Pos2::new(r2.right(), trong.bottom() - 6.0),
+                    Pos2::new(r2.right(), trong.top() + 3.0),
+                    Pos2::new(r2.right(), trong.bottom() - 3.0),
                 ],
                 Stroke::new(2.0_f32, mau_hien),
             );
         }
     }
-    ve_vien(
-        p,
-        rect,
-        mau_hien,
-        if sang || matches!(tt, Tt::Xong | Tt::Loi) {
-            255
-        } else if hoat {
-            235
-        } else {
-            80
-        },
-        ph.has_focus(),
-    );
-    ve_icon(p, rect, glyph, if hoat { CHU } else { CHU_MO });
+
+    let stroke_col = if ph.has_focus() {
+        Color32::WHITE
+    } else if sang || matches!(tt, Tt::Xong | Tt::Loi) {
+        mau_hien
+    } else if hoat {
+        a(mau_hien, if ph.hovered() { 230 } else { 160 })
+    } else {
+        VIEN
+    };
+    p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, stroke_col), StrokeKind::Inside);
+
     p.text(
-        Pos2::new(rect.left() + rect.height() + 4.0, rect.center().y),
+        Pos2::new(rect.left() + 15.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        FontId::new(13.0, FontFamily::Proportional),
+        if hoat { mau_hien } else { CHU_MO },
+    );
+    p.text(
+        Pos2::new(rect.left() + 28.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         chu,
-        FontId::new(17.0, dam_ho()),
+        FontId::new(13.5, dam_ho()),
         if hoat { CHU } else { CHU_MO },
     );
-    let _ = ban_kinh;
 
     let mut bam = false;
     if ph.clicked() {
@@ -787,28 +721,22 @@ pub fn nut_tien_do(
     bam
 }
 
-fn lerp_mau(a1: Color32, a2: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
-    rgba(
-        l(a1.r(), a2.r()),
-        l(a1.g(), a2.g()),
-        l(a1.b(), a2.b()),
-        l(a1.a(), a2.a()),
-    )
-}
-
 pub fn dung_mm(giay: u64) -> String {
     format!("{}:{:02}", giay / 60, giay % 60)
 }
 
-// ---------------- công tắc ----------------
-/// Công tắc dạng hàng kính neon: [biểu tượng] nhãn ........ [gạt]. Bật = viền tím sáng + gạt xanh chàm.
+// ---------------- công tắc chuẩn Rerun ----------------
+/// Công tắc toggle gọn chuẩn studio: `[gạt] nhãn` trên một hàng cao 28px.
 pub fn cong_tac(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
-    let cao = 52.0;
-    let khung_khac = cao + 4.0 + 72.0 + 40.0;
-    let toi_da = ui.available_width().max(300.0);
-    let font = FontId::new(16.0, FontFamily::Proportional);
-    // cắt nhãn quá dài bằng "…" cho vừa hàng
+    let cao = 28.0;
+    let font = FontId::new(13.5, FontFamily::Proportional);
+    let track_w = 34.0;
+    let track_h = 18.0;
+    let pad_trai = 8.0;
+    let pad_phai = 10.0;
+    let khoang = 8.0;
+    let toi_da = ui.available_width().max(180.0);
+
     let mut chu = nhan.to_string();
     let rong_chu = |s: &str| {
         ui.painter()
@@ -816,6 +744,7 @@ pub fn cong_tac(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
             .size()
             .x
     };
+    let khung_khac = pad_trai + track_w + khoang + pad_phai;
     while rong_chu(&chu) + khung_khac > toi_da && chu.chars().count() > 8 {
         chu = chu
             .chars()
@@ -831,7 +760,7 @@ pub fn cong_tac(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
             chu.push('…');
         }
     }
-    let rong = (rong_chu(&chu) + khung_khac).clamp(240.0, toi_da.max(240.0));
+    let rong = (rong_chu(&chu) + khung_khac).clamp(110.0, toi_da);
     let (rect, mut ph) = ui.allocate_exact_size(Vec2::new(rong, cao), Sense::click());
     if chu != nhan {
         ph = ph.on_hover_text(nhan);
@@ -843,119 +772,100 @@ pub fn cong_tac(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
     ph.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *bat, nhan));
     let t = ui.ctx().animate_bool_with_time(ph.id, *bat, 0.12);
     let p = ui.painter();
-    ve_neon(
-        p,
+
+    let accent = mau_vien();
+    let bg = if ph.hovered() {
+        Color32::from_rgb(38, 38, 42)
+    } else if *bat {
+        a(accent, 20)
+    } else {
+        Color32::from_rgb(24, 24, 26)
+    };
+    p.rect_filled(rect, 6.0, bg);
+    p.rect_stroke(
         rect,
-        TIM,
-        if *bat {
-            1.2
-        } else if ph.hovered() {
-            0.7
-        } else {
-            0.4
-        },
+        6.0,
+        Stroke::new(
+            1.0_f32,
+            if ph.has_focus() {
+                Color32::WHITE
+            } else if *bat {
+                a(accent, 130)
+            } else {
+                VIEN
+            },
+        ),
+        StrokeKind::Inside,
     );
-    ve_vien(p, rect, TIM, if *bat { 235 } else { 110 }, ph.has_focus());
-    ve_icon(
-        p,
-        rect,
-        if *bat { "✔" } else { "○" },
-        if *bat { CHU } else { CHU_PHU },
+
+    // track gạt bên trái
+    let track = Rect::from_min_size(
+        Pos2::new(rect.left() + pad_trai, rect.center().y - track_h / 2.0),
+        Vec2::new(track_w, track_h),
     );
+    let track_fill = if *bat {
+        accent
+    } else {
+        Color32::from_rgb(56, 56, 60)
+    };
+    p.rect_filled(track, track_h / 2.0, track_fill);
+    let knob_r = 6.5;
+    let knob_x = track.left() + 9.0 + t * (track_w - 18.0);
+    p.circle_filled(Pos2::new(knob_x, track.center().y), knob_r, Color32::WHITE);
+
     p.text(
-        Pos2::new(rect.left() + cao + 4.0, rect.center().y),
+        Pos2::new(track.right() + khoang, rect.center().y),
         egui::Align2::LEFT_CENTER,
         chu,
         font,
-        CHU,
-    );
-    // gạt
-    let g = Rect::from_min_size(
-        Pos2::new(rect.right() - 16.0 - 64.0, rect.center().y - 15.0),
-        Vec2::new(64.0, 30.0),
-    );
-    if *bat {
-        p.rect_filled(g, 15.0, Color32::from_rgb(40, 40, 150));
-        p.rect_filled(
-            Rect::from_min_size(g.min + Vec2::new(32.0, 0.0), Vec2::new(32.0, 30.0)),
-            15.0,
-            Color32::from_rgb(120, 74, 238),
-        );
-        p.rect_filled(
-            Rect::from_min_max(g.min + Vec2::new(15.0, 0.0), g.max - Vec2::new(15.0, 0.0)),
-            0.0,
-            Color32::from_rgb(78, 56, 195),
-        );
-    } else {
-        p.rect_filled(g, 15.0, Color32::from_rgb(24, 16, 52));
-    }
-    p.rect_stroke(
-        g,
-        15.0,
-        Stroke::new(1.2_f32, rgba(255, 255, 255, 70)),
-        egui::StrokeKind::Inside,
-    );
-    p.circle_filled(
-        Pos2::new(g.left() + 15.0 + t * 34.0, g.center().y),
-        12.0,
-        Color32::WHITE,
+        if *bat { CHU } else { CHU_PHU },
     );
     ph.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Công tắc nhỏ (không biểu tượng) dùng được trong hàng ngang tự xuống dòng.
+/// Công tắc nhỏ dùng trong hàng ngang tự xuống dòng.
 pub fn cong_tac_nho(ui: &mut Ui, bat: &mut bool, nhan: &str) -> Response {
     cong_tac(ui, bat, nhan)
 }
 
-// ---------------- chip ----------------
-/// Chip chọn: được chọn = kính neon viền tím + chữ đậm; chưa chọn = kính đen viền mờ.
+// ---------------- chip chuẩn Rerun ----------------
+/// Chip chọn gọn: cao 28px, bo 5px, sắc nét.
 pub fn chip(ui: &mut Ui, chon: bool, nhan: &str) -> Response {
-    let gal = ui.painter().layout_no_wrap(
-        nhan.to_string(),
-        FontId::new(
-            16.0,
-            if chon {
-                dam_ho()
-            } else {
-                FontFamily::Proportional
-            },
-        ),
-        CHU,
+    let font = FontId::new(
+        13.0,
+        if chon {
+            dam_ho()
+        } else {
+            FontFamily::Proportional
+        },
     );
-    let size = Vec2::new((gal.size().x + 40.0).max(76.0), 44.0);
+    let gal = ui
+        .painter()
+        .layout_no_wrap(nhan.to_string(), font.clone(), CHU);
+    let size = Vec2::new((gal.size().x + 22.0).max(58.0), 28.0);
     let (rect, ph) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
-    let hover = ui.ctx().animate_bool(ph.id, ph.hovered());
+    let accent = mau_vien();
     let fill = if chon {
-        Color32::from_rgb(94, 69, 184)
+        a(accent, 52)
+    } else if ph.hovered() {
+        NEN_NUT_HOVER
     } else {
-        Color32::from_rgb(
-            35 + (hover * 13.0) as u8,
-            40 + (hover * 12.0) as u8,
-            56 + (hover * 20.0) as u8,
-        )
+        NEN_NUT
     };
-    p.rect_filled(rect, 12.0, fill);
+    p.rect_filled(rect, 5.0, fill);
     p.rect_stroke(
         rect,
-        12.0,
-        Stroke::new(1.0_f32, if chon { a(TIM, 205) } else { kinh_vien() }),
-        egui::StrokeKind::Inside,
+        5.0,
+        Stroke::new(1.0_f32, if chon { a(accent, 210) } else { VIEN_NUT }),
+        StrokeKind::Inside,
     );
     p.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         nhan,
-        FontId::new(
-            16.0,
-            if chon {
-                dam_ho()
-            } else {
-                FontFamily::Proportional
-            },
-        ),
-        CHU,
+        font,
+        if chon { CHU } else { CHU_PHU },
     );
     ph.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -974,36 +884,41 @@ pub fn chip_chon<T: PartialEq + Clone>(ui: &mut Ui, gia_tri: &mut T, ds: &[(T, &
     doi
 }
 
-/// Thanh tiến độ nhỏ (cao 8, bo 4) kèm % bên phải; `mau` theo chức năng.
+/// Thanh tiến độ nhỏ gọn kiểu Rerun (cao 5px, bo 2.5px) kèm % monospace bên phải.
 pub fn thanh_nho(ui: &mut Ui, tien: Option<f32>, mau: Color32) {
     let w = ui.available_width();
     ui.horizontal(|ui| {
         let (rect, _) =
-            ui.allocate_exact_size(Vec2::new((w - 56.0).max(40.0), 8.0), Sense::hover());
-        ui.painter().rect_filled(rect, 4.0, rgba(255, 255, 255, 30));
+            ui.allocate_exact_size(Vec2::new((w - 46.0).max(40.0), 6.0), Sense::hover());
+        ui.painter()
+            .rect_filled(rect, 3.0, Color32::from_rgb(42, 42, 46));
         if let Some(t) = tien {
-            let r = Rect::from_min_size(rect.min, Vec2::new(rect.width() * t.clamp(0.0, 1.0), 8.0));
-            ui.painter().rect_filled(r, 4.0, mau);
-            ui.label(RichText::new(format!("{:.0}%", t * 100.0)).small());
+            let r = Rect::from_min_size(rect.min, Vec2::new(rect.width() * t.clamp(0.0, 1.0), 6.0));
+            ui.painter().rect_filled(r, 3.0, mau);
+            ui.label(
+                RichText::new(format!("{:.0}%", t * 100.0))
+                    .family(FontFamily::Monospace)
+                    .size(11.5)
+                    .color(CHU_PHU),
+            );
         } else {
-            ui.label(RichText::new("…").small());
+            ui.label(RichText::new("…").size(11.5).color(CHU_MO));
         }
     });
 }
 
+#[allow(dead_code)]
 pub fn bat_dau_chuong() -> Instant {
     Instant::now()
 }
 
 /// Màu RGBA (alpha KHÔNG nhân sẵn) → Color32 nhân alpha trong không gian gamma, như CSS.
-/// (`Color32::from_rgba_unmultiplied` của egui nhân trong không gian tuyến tính nên màu mờ bị sáng hơn nhiều.)
 pub fn rgba(r: u8, g: u8, b: u8, al: u8) -> Color32 {
     let f = |x: u8| ((x as u32 * al as u32 + 127) / 255) as u8;
     Color32::from_rgba_premultiplied(f(r), f(g), f(b), al)
 }
 
-/// Thanh trượt dạng viên kính neon (như "Brightness" của ảnh mẫu): nhãn + giá trị ở trên, rãnh + núm trắng ở dưới.
-/// `dp`: số chữ số thập phân hiển thị. → Response (changed khi kéo).
+/// Thanh trượt chuẩn Rerun Studio: nhãn + giá trị monospace ở trên, rãnh 4px + núm tròn ở dưới.
 pub fn thanh_truot(
     ui: &mut Ui,
     gia_tri: &mut f64,
@@ -1011,13 +926,13 @@ pub fn thanh_truot(
     nhan: &str,
     dp: usize,
 ) -> Response {
-    let rong = ui.available_width().clamp(260.0, 460.0);
-    let cao = 68.0;
+    let rong = ui.available_width().clamp(210.0, 360.0);
+    let cao = 44.0;
     let (rect, mut ph) = ui.allocate_exact_size(Vec2::new(rong, cao), Sense::click_and_drag());
     let (lo, hi) = (*khoang.start(), *khoang.end());
-    let rail_l = rect.left() + 26.0;
-    let rail_r = rect.right() - 26.0;
-    let rail_y = rect.bottom() - 20.0;
+    let rail_l = rect.left() + 12.0;
+    let rail_r = rect.right() - 12.0;
+    let rail_y = rect.bottom() - 12.0;
     if (ph.dragged() || ph.clicked()) && ph.interact_pointer_pos().is_some() {
         let x = ph.interact_pointer_pos().unwrap().x;
         let t = ((x - rail_l) / (rail_r - rail_l)).clamp(0.0, 1.0) as f64;
@@ -1029,40 +944,47 @@ pub fn thanh_truot(
     }
     let t = ((*gia_tri - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
     let p = ui.painter();
-    ve_neon(
-        p,
+    let accent = mau_vien();
+
+    p.rect_filled(rect, 6.0, Color32::from_rgb(24, 24, 26));
+    p.rect_stroke(
         rect,
-        TIM,
-        if ph.hovered() || ph.dragged() {
-            1.2
-        } else {
-            0.8
-        },
+        6.0,
+        Stroke::new(
+            1.0_f32,
+            if ph.hovered() || ph.dragged() {
+                a(accent, 180)
+            } else {
+                VIEN
+            },
+        ),
+        StrokeKind::Inside,
     );
-    ve_vien(p, rect, TIM, 230, false);
+
     p.text(
-        Pos2::new(rect.left() + 28.0, rect.top() + 22.0),
+        Pos2::new(rect.left() + 12.0, rect.top() + 14.0),
         egui::Align2::LEFT_CENTER,
         nhan,
-        FontId::new(16.0, dam_ho()),
+        FontId::new(13.0, dam_ho()),
         CHU,
     );
     p.text(
-        Pos2::new(rect.right() - 28.0, rect.top() + 22.0),
+        Pos2::new(rect.right() - 12.0, rect.top() + 14.0),
         egui::Align2::RIGHT_CENTER,
         format!("{:.*}", dp, gia_tri),
-        FontId::new(16.0, FontFamily::Monospace),
+        FontId::new(12.5, FontFamily::Monospace),
         CHU_PHU,
     );
+
     let rail = Rect::from_min_max(
-        Pos2::new(rail_l, rail_y - 4.0),
-        Pos2::new(rail_r, rail_y + 4.0),
+        Pos2::new(rail_l, rail_y - 2.0),
+        Pos2::new(rail_r, rail_y + 2.0),
     );
-    p.rect_filled(rail, 4.0, rgba(255, 255, 255, 36));
+    p.rect_filled(rail, 2.0, Color32::from_rgb(56, 56, 60));
     let xn = rail_l + (rail_r - rail_l) * t;
-    let day = Rect::from_min_max(rail.min, Pos2::new(xn.max(rail_l + 8.0), rail.max.y));
-    p.rect_filled(day, 4.0, lerp_mau(mau_phu(TIM), TIM, t));
-    p.circle_filled(Pos2::new(xn, rail_y + 1.5), 13.0, rgba(0, 0, 0, 90));
-    p.circle_filled(Pos2::new(xn, rail_y), 12.0, Color32::WHITE);
+    let day = Rect::from_min_max(rail.min, Pos2::new(xn.max(rail_l + 4.0), rail.max.y));
+    p.rect_filled(day, 2.0, accent);
+    p.circle_filled(Pos2::new(xn, rail_y), 6.0, Color32::WHITE);
+    p.circle_stroke(Pos2::new(xn, rail_y), 6.0, Stroke::new(1.5_f32, accent));
     ph.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
