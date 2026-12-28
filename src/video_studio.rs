@@ -113,7 +113,38 @@ struct TuyChon {
     normalized: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StudioPane {
+    DanhSachDoan,
+    XuatVaMaHoa,
+    TienTrinh,
+}
+
+fn tao_cay_studio() -> egui_tiles::Tree<StudioPane> {
+    let mut tiles = egui_tiles::Tiles::default();
+    let trai = tiles.insert_pane(StudioPane::DanhSachDoan);
+    let phai_tren = tiles.insert_pane(StudioPane::XuatVaMaHoa);
+    let phai_duoi = tiles.insert_pane(StudioPane::TienTrinh);
+
+    let mut cot_phai = egui_tiles::Linear::new(
+        egui_tiles::LinearDir::Vertical,
+        vec![phai_tren, phai_duoi],
+    );
+    cot_phai.shares.set_share(phai_tren, 0.65);
+    cot_phai.shares.set_share(phai_duoi, 0.35);
+    let phai = tiles.insert_container(cot_phai);
+
+    let mut goc = egui_tiles::Linear::new(
+        egui_tiles::LinearDir::Horizontal,
+        vec![trai, phai],
+    );
+    goc.shares.set_share(trai, 0.62);
+    goc.shares.set_share(phai, 0.38);
+    let root = tiles.insert_container(goc);
+
+    egui_tiles::Tree::new("video_studio_tiles", root, tiles)
+}
+
 pub struct Studio {
     files: Vec<Doan>,
     status: Arc<Mutex<String>>,
@@ -123,7 +154,447 @@ pub struct Studio {
     encoder: usize,
     mp4: bool,
     normalized: bool,
+    tree: egui_tiles::Tree<StudioPane>,
 }
+
+impl Default for Studio {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            status: Arc::new(Mutex::new(String::new())),
+            busy: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(AtomicBool::new(false)),
+            soft: false,
+            encoder: 0,
+            mp4: false,
+            normalized: false,
+            tree: tao_cay_studio(),
+        }
+    }
+}
+
+struct StudioBehavior<'a> {
+    files: &'a mut Vec<Doan>,
+    status: &'a Arc<Mutex<String>>,
+    busy: &'a Arc<AtomicBool>,
+    cancel: &'a Arc<AtomicBool>,
+    soft: &'a mut bool,
+    encoder: &'a mut usize,
+    mp4: &'a mut bool,
+    normalized: &'a mut bool,
+    video: Option<&'a std::path::Path>,
+    sub: Option<&'a std::path::Path>,
+    dang_phat: Option<(&'a std::path::Path, f64)>,
+    lenh: Option<StudioLenh>,
+}
+
+enum StudioLenh {
+    XuatHienTai,
+    GhepVideo,
+    XuatTungDoan,
+}
+
+impl egui_tiles::Behavior<StudioPane> for StudioBehavior<'_> {
+    fn tab_title_for_pane(&mut self, pane: &StudioPane) -> egui::WidgetText {
+        let s = match pane {
+            StudioPane::DanhSachDoan => "🎬  Danh sách đoạn cắt / ghép",
+            StudioPane::XuatVaMaHoa => "⚙  Xuất & Bộ mã hóa",
+            StudioPane::TienTrinh => "📋  Trạng thái & Nguồn",
+        };
+        crate::kieu::dam(s).size(12.5).into()
+    }
+
+    fn tab_bar_height(&self, _style: &egui::Style) -> f32 {
+        28.0
+    }
+
+    fn gap_width(&self, _style: &egui::Style) -> f32 {
+        4.0
+    }
+
+    fn simplification_options(&self) -> egui_tiles::SimplificationOptions {
+        egui_tiles::SimplificationOptions {
+            all_panes_must_have_tabs: true,
+            ..Default::default()
+        }
+    }
+
+    fn tab_bar_color(&self, _visuals: &egui::Visuals) -> egui::Color32 {
+        crate::kieu::NEN
+    }
+
+    fn tab_bg_color(
+        &self,
+        _visuals: &egui::Visuals,
+        _tiles: &egui_tiles::Tiles<StudioPane>,
+        _tile_id: egui_tiles::TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Color32 {
+        if state.active {
+            crate::kieu::NEN_THE
+        } else {
+            egui::Color32::TRANSPARENT
+        }
+    }
+
+    fn tab_outline_stroke(
+        &self,
+        _visuals: &egui::Visuals,
+        _tiles: &egui_tiles::Tiles<StudioPane>,
+        _tile_id: egui_tiles::TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Stroke {
+        if state.active {
+            egui::Stroke::new(1.0_f32, crate::kieu::VIEN)
+        } else {
+            egui::Stroke::NONE
+        }
+    }
+
+    fn tab_bar_hline_stroke(&self, _visuals: &egui::Visuals) -> egui::Stroke {
+        egui::Stroke::new(1.0_f32, crate::kieu::VIEN)
+    }
+
+    fn tab_text_color(
+        &self,
+        _visuals: &egui::Visuals,
+        _tiles: &egui_tiles::Tiles<StudioPane>,
+        _tile_id: egui_tiles::TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Color32 {
+        if state.active {
+            crate::kieu::CHU
+        } else {
+            crate::kieu::CHU_MO
+        }
+    }
+
+    fn resize_stroke(
+        &self,
+        style: &egui::Style,
+        resize_state: egui_tiles::ResizeState,
+    ) -> egui::Stroke {
+        match resize_state {
+            egui_tiles::ResizeState::Idle => {
+                egui::Stroke::new(self.gap_width(style), crate::kieu::NEN)
+            }
+            egui_tiles::ResizeState::Hovering => {
+                egui::Stroke::new(2.0_f32, crate::kieu::a(crate::kieu::CYAN, 180))
+            }
+            egui_tiles::ResizeState::Dragging => egui::Stroke::new(2.0_f32, crate::kieu::CYAN),
+        }
+    }
+
+    fn pane_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        _tile_id: egui_tiles::TileId,
+        pane: &mut StudioPane,
+    ) -> egui_tiles::UiResponse {
+        use crate::kieu as k;
+        let busy = self.busy.load(Ordering::SeqCst);
+        egui::Frame::NONE
+            .fill(k::NEN_THE)
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("studio_pane_scroll", *pane as u8))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match pane {
+                        StudioPane::DanhSachDoan => {
+                            ui.add_enabled_ui(!busy, |ui| {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Mỗi dòng là một đoạn. Để trống ô Từ / Đến là lấy từ đầu / tới cuối video. Mốc ghi giờ:phút:giây (vd 1:05 hoặc 00:01:05.5). Bấm \"Tách thêm đoạn\" để cắt nhiều đoạn từ cùng một video.",
+                                    )
+                                    .size(12.5)
+                                    .color(k::CHU_MO),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if k::pill(ui, "Thêm video…", k::CYAN, true).clicked() {
+                                        if let Some(paths) = rfd::FileDialog::new()
+                                            .add_filter(
+                                                "Video",
+                                                &["mp4", "mkv", "mov", "avi", "webm", "ts", "m2ts"],
+                                            )
+                                            .pick_files()
+                                        {
+                                            self.files.extend(paths.into_iter().map(Doan::new));
+                                        }
+                                    }
+                                    if k::pill_phu(
+                                        ui,
+                                        "Thêm video đang phát",
+                                        self.dang_phat.is_some(),
+                                    )
+                                    .on_disabled_hover_text(
+                                        "Mở một video trong Trình phát video trước",
+                                    )
+                                    .clicked()
+                                    {
+                                        if let Some((p, _)) = self.dang_phat {
+                                            self.files.push(Doan::new(p.to_owned()));
+                                        }
+                                    }
+                                    if !self.files.is_empty()
+                                        && k::pill_nguy_hiem(ui, "Xóa hết", true).clicked()
+                                    {
+                                        self.files.clear();
+                                    }
+                                });
+                                ui.add_space(8.0);
+                                if self.files.is_empty() {
+                                    egui::Frame::NONE
+                                        .fill(k::NEN_BEN)
+                                        .stroke(egui::Stroke::new(1.0_f32, k::VIEN))
+                                        .corner_radius(egui::CornerRadius::same(6))
+                                        .inner_margin(egui::Margin::same(14))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.label(
+                                                egui::RichText::new(
+                                                    "Chưa có đoạn video nào. Bấm \"Thêm video…\" hoặc \"Thêm video đang phát\" để bắt đầu.",
+                                                )
+                                                .color(k::CHU_MO),
+                                            );
+                                        });
+                                }
+                                let mut action = None;
+                                let n = self.files.len();
+                                for (i, d) in self.files.iter_mut().enumerate() {
+                                    let pos = self
+                                        .dang_phat
+                                        .filter(|(p, _)| *p == d.path)
+                                        .map(|(_, t)| t);
+                                    egui::Frame::NONE
+                                        .fill(if i % 2 == 0 {
+                                            k::NEN_BEN
+                                        } else {
+                                            egui::Color32::from_rgb(22, 22, 25)
+                                        })
+                                        .stroke(egui::Stroke::new(1.0_f32, k::VIEN))
+                                        .corner_radius(egui::CornerRadius::same(5))
+                                        .inner_margin(egui::Margin::symmetric(10, 6))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.label(
+                                                    k::dam(format!("{}. {}", i + 1, d.ten()))
+                                                        .size(13.0),
+                                                )
+                                                .on_hover_text(d.path.display().to_string());
+                                                ui.label(
+                                                    egui::RichText::new("Từ")
+                                                        .size(12.5)
+                                                        .color(k::CHU_MO),
+                                                );
+                                                ui.add(
+                                                    egui::TextEdit::singleline(&mut d.tu)
+                                                        .desired_width(92.0)
+                                                        .hint_text("đầu"),
+                                                );
+                                                if let Some(t) = pos {
+                                                    if ui
+                                                        .small_button("Lấy mốc")
+                                                        .on_hover_text(
+                                                            "Đặt mốc đầu = vị trí đang phát",
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        d.tu = ghi_moc(t);
+                                                    }
+                                                }
+                                                ui.label(
+                                                    egui::RichText::new("Đến")
+                                                        .size(12.5)
+                                                        .color(k::CHU_MO),
+                                                );
+                                                ui.add(
+                                                    egui::TextEdit::singleline(&mut d.den)
+                                                        .desired_width(92.0)
+                                                        .hint_text("cuối"),
+                                                );
+                                                if let Some(t) = pos {
+                                                    if ui
+                                                        .small_button("Lấy mốc")
+                                                        .on_hover_text(
+                                                            "Đặt mốc cuối = vị trí đang phát",
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        d.den = ghi_moc(t);
+                                                    }
+                                                }
+                                                if i > 0 && ui.small_button("↑").clicked() {
+                                                    action = Some((i, 0));
+                                                }
+                                                if i + 1 < n && ui.small_button("↓").clicked() {
+                                                    action = Some((i, 1));
+                                                }
+                                                if ui.small_button("Tách thêm đoạn").clicked() {
+                                                    action = Some((i, 3));
+                                                }
+                                                if ui.small_button("Xóa").clicked() {
+                                                    action = Some((i, 2));
+                                                }
+                                                if let Err(e) = d.kiem() {
+                                                    ui.colored_label(k::LOI_CHU, e);
+                                                }
+                                            });
+                                        });
+                                    ui.add_space(4.0);
+                                }
+                                if let Some((i, a)) = action {
+                                    match a {
+                                        0 => self.files.swap(i, i - 1),
+                                        1 => self.files.swap(i, i + 1),
+                                        3 => {
+                                            let mut d = Doan::new(self.files[i].path.clone());
+                                            d.tu = self.files[i].den.clone();
+                                            self.files.insert(i + 1, d);
+                                        }
+                                        _ => {
+                                            self.files.remove(i);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                        StudioPane::XuatVaMaHoa => {
+                            let n = self.files.len();
+                            ui.add_enabled_ui(!busy, |ui| {
+                                k::cong_tac(ui, self.soft, "Đính kèm phụ đề SRT");
+                                ui.add_space(4.0);
+                                k::cong_tac(ui, self.mp4, "Xuất MP4 (bỏ chọn: MKV)");
+                                ui.add_space(4.0);
+                                k::cong_tac(
+                                    ui,
+                                    self.normalized,
+                                    "Chuẩn hóa video khác định dạng (1080p, 30 fps)",
+                                );
+                                ui.add_space(8.0);
+                                const KIEU: [&str; 5] = [
+                                    "Giữ nguyên codec",
+                                    "H.264 CPU",
+                                    "H.264 NVIDIA",
+                                    "H.265 CPU",
+                                    "H.265 NVIDIA",
+                                ];
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Bộ mã hóa:")
+                                            .size(13.0)
+                                            .color(k::CHU_PHU),
+                                    );
+                                    egui::ComboBox::from_id_salt("video_encoder")
+                                        .selected_text(KIEU[*self.encoder])
+                                        .width(180.0)
+                                        .show_ui(ui, |ui| {
+                                            for (i, label) in KIEU.iter().enumerate() {
+                                                ui.selectable_value(self.encoder, i, *label);
+                                            }
+                                        });
+                                });
+                                if *self.encoder == 0 {
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "Giữ nguyên codec: xuất rất nhanh, nhưng chỗ cắt rơi vào khung khóa gần nhất (có thể lệch vài giây). Cần cắt đúng từng khung hình thì chọn H.264 / H.265.",
+                                        )
+                                        .size(12.0)
+                                        .color(k::CHU_MO),
+                                    );
+                                }
+                                ui.add_space(10.0);
+                                ui.separator();
+                                ui.add_space(8.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if k::pill(
+                                        ui,
+                                        "Xuất video hiện tại",
+                                        k::XANH,
+                                        self.video.is_some(),
+                                    )
+                                    .clicked()
+                                    {
+                                        self.lenh = Some(StudioLenh::XuatHienTai);
+                                    }
+                                    if k::pill(ui, "Ghép thành một video", k::OK, n > 1).clicked() {
+                                        self.lenh = Some(StudioLenh::GhepVideo);
+                                    }
+                                    if k::pill_phu(ui, "Xuất từng đoạn ra thư mục…", n > 0).clicked()
+                                    {
+                                        self.lenh = Some(StudioLenh::XuatTungDoan);
+                                    }
+                                });
+                            });
+                        }
+                        StudioPane::TienTrinh => {
+                            if let Some(p) = self.video {
+                                ui.label(
+                                    egui::RichText::new(format!("Video hiện tại: {}", p.display()))
+                                        .size(12.5)
+                                        .color(k::CHU_PHU),
+                                );
+                            } else {
+                                ui.label(
+                                    egui::RichText::new("Video hiện tại: (chưa chọn)")
+                                        .size(12.5)
+                                        .color(k::CHU_MO),
+                                );
+                            }
+                            if let Some(s) = self.sub {
+                                ui.label(
+                                    egui::RichText::new(format!("Phụ đề SRT: {}", s.display()))
+                                        .size(12.5)
+                                        .color(k::CHU_PHU),
+                                );
+                            }
+                            if let Some((p, t)) = self.dang_phat {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Đang phát: {} ({})",
+                                        p.file_name()
+                                            .map(|n| n.to_string_lossy().into_owned())
+                                            .unwrap_or_default(),
+                                        ghi_moc(t)
+                                    ))
+                                    .family(egui::FontFamily::Monospace)
+                                    .size(12.0)
+                                    .color(k::CYAN),
+                                );
+                            }
+                            ui.add_space(8.0);
+                            if busy {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    if k::pill_nguy_hiem(ui, "Hủy xử lý", true).clicked() {
+                                        self.cancel.store(true, Ordering::SeqCst);
+                                    }
+                                });
+                                ui.ctx()
+                                    .request_repaint_after(std::time::Duration::from_millis(200));
+                            }
+                            let st = self.status.lock().unwrap().clone();
+                            if !st.is_empty() {
+                                ui.add_space(4.0);
+                                let mau = if st.starts_with("Lỗi") {
+                                    k::LOI_CHU
+                                } else if st.starts_with("Đã xuất") {
+                                    k::OK
+                                } else {
+                                    k::CHU
+                                };
+                                ui.label(egui::RichText::new(st).size(12.5).color(mau));
+                            }
+                        }
+                    });
+            });
+        egui_tiles::UiResponse::None
+    }
+}
+
 impl Studio {
     /// `dang_phat`: phim đang mở trong trình phát + vị trí (giây), để lấy mốc cắt.
     pub fn ve(
@@ -133,33 +604,42 @@ impl Studio {
         sub: Option<&std::path::Path>,
         dang_phat: Option<(&std::path::Path, f64)>,
     ) {
-        ui.separator();
-        ui.heading("Cắt và ghép video");
-        let busy = self.busy.load(Ordering::SeqCst);
-        ui.add_enabled_ui(!busy, |ui| {
-            ui.checkbox(&mut self.soft, "Đính kèm phụ đề SRT");
-            ui.checkbox(&mut self.mp4, "Xuất MP4 (bỏ chọn: MKV)");
-            const KIEU: [&str; 5] = [
-                "Giữ nguyên codec",
-                "H.264 CPU",
-                "H.264 NVIDIA",
-                "H.265 CPU",
-                "H.265 NVIDIA",
-            ];
-            egui::ComboBox::from_id_salt("video_encoder")
-                .selected_text(KIEU[self.encoder])
-                .show_ui(ui, |ui| {
-                    for (i, label) in KIEU.iter().enumerate() {
-                        ui.selectable_value(&mut self.encoder, i, *label);
-                    }
-                });
-            if self.encoder == 0 {
-                ui.weak("Giữ nguyên codec: xuất rất nhanh, nhưng chỗ cắt rơi vào khung khóa gần nhất (có thể lệch vài giây). Cần cắt đúng từng khung hình thì chọn H.264 / H.265.");
-            }
-            if ui
-                .add_enabled(video.is_some(), egui::Button::new("Xuất video hiện tại"))
-                .clicked()
-            {
+        use crate::kieu as k;
+        ui.horizontal(|ui| {
+            ui.label(k::dam("Cắt và ghép video").size(18.0).color(k::CHU));
+            ui.label(
+                egui::RichText::new("• Kéo tab để chia khung hoặc gộp tab")
+                    .size(12.0)
+                    .color(k::CHU_MO),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if k::pill_phu(ui, "↺ Đặt lại bố cục", true).clicked() {
+                    self.tree = tao_cay_studio();
+                }
+            });
+        });
+        ui.add_space(6.0);
+
+        let mut behavior = StudioBehavior {
+            files: &mut self.files,
+            status: &self.status,
+            busy: &self.busy,
+            cancel: &self.cancel,
+            soft: &mut self.soft,
+            encoder: &mut self.encoder,
+            mp4: &mut self.mp4,
+            normalized: &mut self.normalized,
+            video,
+            sub,
+            dang_phat,
+            lenh: None,
+        };
+        self.tree.ui(&mut behavior, ui);
+        let lenh = behavior.lenh.take();
+        drop(behavior);
+
+        match lenh {
+            Some(StudioLenh::XuatHienTai) => {
                 if let Some(p) = video {
                     let s = if self.soft {
                         sub.map(|s| s.to_owned())
@@ -169,133 +649,18 @@ impl Studio {
                     self.start(vec![(p.to_owned(), None, None)], s, false);
                 }
             }
-
-            ui.separator();
-            ui.strong("Danh sách đoạn");
-            ui.weak("Mỗi dòng là một đoạn. Để trống ô Từ / Đến là lấy từ đầu / tới cuối video. Mốc ghi giờ:phút:giây, ví dụ 1:05 hoặc 00:01:05.5. Muốn lấy nhiều đoạn của cùng một video thì bấm \"Tách thêm đoạn\".");
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Thêm video...").clicked() {
-                    if let Some(paths) = rfd::FileDialog::new()
-                        .add_filter("Video", &["mp4", "mkv", "mov", "avi", "webm", "ts", "m2ts"])
-                        .pick_files()
-                    {
-                        self.files.extend(paths.into_iter().map(Doan::new));
-                    }
-                }
-                if ui
-                    .add_enabled(dang_phat.is_some(), egui::Button::new("Thêm video đang phát"))
-                    .on_disabled_hover_text("Mở một video trong Trình phát video trước")
-                    .clicked()
-                {
-                    if let Some((p, _)) = dang_phat {
-                        self.files.push(Doan::new(p.to_owned()));
-                    }
-                }
-                if !self.files.is_empty() && ui.button("Xóa hết").clicked() {
-                    self.files.clear();
-                }
-            });
-            let mut action = None;
-            let n = self.files.len();
-            for (i, d) in self.files.iter_mut().enumerate() {
-                // chỉ lấy mốc từ trình phát khi đúng video đó đang phát
-                let pos = dang_phat.filter(|(p, _)| *p == d.path).map(|(_, t)| t);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("{}. {}", i + 1, d.ten()))
-                        .on_hover_text(d.path.display().to_string());
-                    ui.label("Từ");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut d.tu)
-                            .desired_width(95.0)
-                            .hint_text("đầu"),
-                    );
-                    if let Some(t) = pos {
-                        if ui
-                            .small_button("Lấy mốc")
-                            .on_hover_text("Đặt mốc đầu = vị trí đang phát")
-                            .clicked()
-                        {
-                            d.tu = ghi_moc(t);
-                        }
-                    }
-                    ui.label("Đến");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut d.den)
-                            .desired_width(95.0)
-                            .hint_text("cuối"),
-                    );
-                    if let Some(t) = pos {
-                        if ui
-                            .small_button("Lấy mốc")
-                            .on_hover_text("Đặt mốc cuối = vị trí đang phát")
-                            .clicked()
-                        {
-                            d.den = ghi_moc(t);
-                        }
-                    }
-                    if i > 0 && ui.small_button("↑").clicked() {
-                        action = Some((i, 0));
-                    }
-                    if i + 1 < n && ui.small_button("↓").clicked() {
-                        action = Some((i, 1));
-                    }
-                    if ui.small_button("Tách thêm đoạn").clicked() {
-                        action = Some((i, 3));
-                    }
-                    if ui.small_button("Xóa").clicked() {
-                        action = Some((i, 2));
-                    }
-                    if let Err(e) = d.kiem() {
-                        ui.colored_label(egui::Color32::LIGHT_RED, e);
-                    }
-                });
-            }
-            if let Some((i, a)) = action {
-                match a {
-                    0 => self.files.swap(i, i - 1),
-                    1 => self.files.swap(i, i + 1),
-                    3 => {
-                        // đoạn mới bắt đầu ở chỗ đoạn cũ kết thúc
-                        let mut d = Doan::new(self.files[i].path.clone());
-                        d.tu = self.files[i].den.clone();
-                        self.files.insert(i + 1, d);
-                    }
-                    _ => {
-                        self.files.remove(i);
-                    }
+            Some(StudioLenh::GhepVideo) => {
+                if let Some(ds) = self.kiem_het() {
+                    self.start(ds, None, true);
                 }
             }
-            ui.checkbox(
-                &mut self.normalized,
-                "Chuẩn hóa video khác định dạng (1080p, 30 fps)",
-            );
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(n > 1, egui::Button::new("Ghép thành một video"))
-                    .clicked()
-                {
-                    if let Some(ds) = self.kiem_het() {
-                        self.start(ds, None, true);
-                    }
+            Some(StudioLenh::XuatTungDoan) => {
+                if let Some(ds) = self.kiem_het() {
+                    self.xuat_tung_doan(ds);
                 }
-                if ui
-                    .add_enabled(n > 0, egui::Button::new("Xuất từng đoạn ra thư mục..."))
-                    .clicked()
-                {
-                    if let Some(ds) = self.kiem_het() {
-                        self.xuat_tung_doan(ds);
-                    }
-                }
-            });
-        });
-        if busy {
-            if ui.button("Hủy xử lý").clicked() {
-                self.cancel.store(true, Ordering::SeqCst);
             }
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(200));
+            None => {}
         }
-        ui.label(self.status.lock().unwrap().as_str());
     }
 
     fn kiem_het(&self) -> Option<Vec<Cat>> {

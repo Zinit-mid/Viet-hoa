@@ -1,6 +1,6 @@
 [package]
 name = "viet_hoa"
-version = "0.6.72"
+version = "0.6.73"
 edition = "2021"
 description = "Việt Hóa – dịch màn hình game, Việt hóa, lồng tiếng, phụ đề phim"
 
@@ -28,6 +28,7 @@ unicode-normalization = "0.1"
 rfd = "0.15"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
 egui_table = "0.3"
+egui_tiles = "0.12"
 lz4_flex = "0.11"
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 flate2 = "1.1.11"

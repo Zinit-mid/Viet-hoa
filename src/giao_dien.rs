@@ -667,22 +667,20 @@ impl eframe::App for App {
 
         egui::CentralPanel::default()
             .frame(crate::kieu::khung_trung_tam())
-            .show(ctx, |ui| {
-                if self.trang == Trang::SuaDich {
-                    self.sua_dich.ve(ui);
-                } else {
+            .show(ctx, |ui| match self.trang {
+                Trang::SuaDich => self.sua_dich.ve(ui),
+                Trang::VideoStudio => self.phu_de_phim.ve_studio(ui),
+                Trang::PhuDePhim => self.phu_de_phim.ve(ui),
+                _ => {
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
                         .show(ui, |ui| match self.trang {
                             Trang::DichManHinh => self.trang_dich(ui),
                             Trang::CaiDat => self.trang_cai_dat(ui),
-                            Trang::PhuDePhim => self.phu_de_phim.ve(ui),
                             Trang::Video => self.phu_de_phim.ve_video(ui),
-                            Trang::VideoStudio => self.phu_de_phim.ve_studio(ui),
                             Trang::VietHoaGame => self.viet_hoa.ve(ui),
                             Trang::DoFile => self.viet_hoa.ve(ui),
                             Trang::TuDong => self.tu_dong.ve(ui),
-                            Trang::SuaDich => unreachable!(),
                             Trang::BanDo => self.ban_do.ve(ui),
                             Trang::BoChu => self.bo_chu.ve(ui),
                             Trang::Unity => self.unity.ve(ui),
@@ -692,6 +690,9 @@ impl eframe::App for App {
                             Trang::LongTieng => self.long_tieng.ve(ui),
                             Trang::CloneGiong => self.clone_giong.ve(ui),
                             Trang::TrainGiong => self.train_giong.ve(ui),
+                            Trang::SuaDich | Trang::VideoStudio | Trang::PhuDePhim => {
+                                unreachable!()
+                            }
                         });
                 }
             });
