@@ -984,7 +984,7 @@ impl TrangVietHoa {
                     let _ai = crate::ai_local::KhoaLongTieng::vao().map_err(|e| e.to_string())?;
                     let x = x.as_mut().ok_or("chưa mở được game")?;
                     let kq = x.viec.ai_soat(false, bc).map_err(|e| e.to_string())?;
-                    Ok(format!("AI đã soát xong: sửa {} câu.", kq.thay_doi))
+                    Ok(format!("AI đã soát xong: sửa {} câu.", kq.thay_doi.len()))
                 });
             }
             Some("nap_kien_thuc") => {
