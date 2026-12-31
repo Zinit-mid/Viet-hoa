@@ -12,6 +12,7 @@ pub mod godot;
 pub mod long_tieng_chung;
 pub mod mul;
 pub mod phien_am;
+pub mod rdr2;
 pub mod renpy;
 pub mod retoc;
 pub mod rpg_maker;

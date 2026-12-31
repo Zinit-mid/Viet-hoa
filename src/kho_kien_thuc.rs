@@ -73,6 +73,7 @@ pub fn ten_game(loai: LoaiGame, ten: &str) -> String {
         LoaiGame::Rise => "Rise of the Tomb Raider".into(),
         LoaiGame::Tr2013 => "Tomb Raider (2013)".into(),
         LoaiGame::Shadow => "Shadow of the Tomb Raider".into(),
+        LoaiGame::Rdr2 => "Red Dead Redemption 2".into(),
         LoaiGame::Khac => ten.trim().to_string(),
     }
 }
@@ -188,4 +189,73 @@ pub fn cho_dich(game: &str, tieng_anh: &str) -> String {
         })
         .collect();
     dung(&ds, tieng_anh, GUI_KHI_DICH, true).0
+}
+
+/// Nạp sẵn bộ kiến thức mặc định cho Red Dead Redemption 2 (nhân vật, địa danh, thuật ngữ miền Tây 1899).
+/// Trả về số mục mới được thêm (không ghi đè nếu đã có).
+pub fn nap_kien_thuc_rdr2_mac_dinh() -> Result<usize> {
+    let mut kho = nap()?;
+    let mut next_id = kho.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+    let game = "Red Dead Redemption 2".to_string();
+
+    let mau = [
+        (
+            "RDR2 – Nhân vật, băng đảng & địa danh",
+            Loai::CotTruyen,
+            "Arthur Morgan là nhân vật chính, thành viên kỳ cựu của băng Van der Linde do Dutch van der Linde cầm đầu.\n\n\
+Các thành viên chính: Hosea Matthews, John Marston, Abigail Roberts, Jack Marston, Sadie Adler, Charles Smith, Micah Bell, Lenny Summers, Javier Escuella, Bill Williamson, Uncle, Pearson, Leopold Strauss, Josiah Trelawny, Sean MacGuire, Kieran Duffy, Tilly Jackson, Mary-Beth Gaskill, Karen Jones, Molly O'Shea, Reverend Swanson.\n\n\
+Phe phái & địa danh giữ nguyên tên tiếng Anh: Van der Linde gang, O'Driscoll Boys, Lemoyne Raiders, Murfree Brood, Skinner Brothers, Del Lobo, Pinkerton Detective Agency, Cornwall Kerosene & Tar, Valentine, Strawberry, Rhodes, Saint Denis, Blackwater, Annesley, Van Horn, Lagras, Emerald Ranch, Guarma, New Hanover, Lemoyne, West Elizabeth, Ambarino, New Austin.",
+        ),
+        (
+            "RDR2 – Thuật ngữ & xưng hô miền Tây 1899",
+            Loai::ThuatNgu,
+            "Văn phong miền Tây Hoa Kỳ cuối thế kỷ 19, tự nhiên, bụi bặm; giữ nguyên tên người và địa danh tiếng Anh.\n\
+Xưng hô: Arthur gọi Dutch/Hosea là ông/anh; gọi John/Lenny/Sadie là cậu/cô/mày-tao tùy tình huống; nói với kẻ địch dùng mày/tao hoặc ngươi/ta.\n\
+Dead Eye = Dead Eye\n\
+Eagle Eye = Mắt Đại Bàng\n\
+Bounty = Tiền truy nã\n\
+Honor = Danh dự\n\
+Cores = Lõi chỉ số\n\
+Stamina = Thể lực\n\
+Tonic = Thuốc bổ\n\
+Satchel = Túi da\n\
+Compendium = Bách khoa toàn thư\n\
+Outlaw = Kẻ ngoài vòng pháp luật\n\
+Gunslinger = Tay súng\n\
+Sheriff = Cảnh sát trưởng\n\
+Marshal = Thống chế\n\
+Lawman = Cảnh sát\n\
+Bounty Hunter = Thợ săn tiền thưởng\n\
+Saloon = Quán rượu\n\
+Stagecoach = Xe ngựa chở khách\n\
+Lasso = Dây thòng lọng\n\
+Camp = Trại\n\
+Ledger = Sổ cái\n\
+Pelt = Da thú\n\
+Carcass = Xác thú",
+        ),
+    ];
+
+    let mut them = 0usize;
+    for (tieu_de, loai, noi_dung) in mau {
+        let da_co = kho
+            .iter()
+            .any(|m| m.game.eq_ignore_ascii_case(&game) && m.tieu_de == tieu_de);
+        if !da_co && kho.len() < SO_MUC_TOI_DA {
+            kho.push(Muc {
+                id: next_id,
+                tieu_de: tieu_de.to_string(),
+                loai,
+                game: game.clone(),
+                noi_dung: noi_dung.to_string(),
+                bat: true,
+            });
+            next_id += 1;
+            them += 1;
+        }
+    }
+    if them > 0 {
+        luu(&kho)?;
+    }
+    Ok(them)
 }

@@ -71,6 +71,7 @@ fn goi_nen(duoi: &str) -> Option<&'static str> {
         ".rgssad" => "gói RPG Maker XP/VX",
         ".rgss2a" => "gói RPG Maker VX",
         ".rgss3a" => "gói RPG Maker VX Ace",
+        ".rpf" => "gói Rockstar RAGE (.rpf)",
         _ => return None,
     })
 }
@@ -177,7 +178,7 @@ fn re(p: &'static str, o: &'static OnceLock<Regex>) -> &'static Regex {
 fn re_the() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
-        r"<[^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]|%[-+ 0#]*\d*(?:\.\d+)?[sdifxXuc@]|%\d+\$?[sd]?|\\[nrt]|\$[A-Za-z_][A-Za-z0-9_]*|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z{}\\|.!<>^$]",
+        r"<[^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]|~[^~\r\n]{1,40}~|%[-+ 0#]*\d*(?:\.\d+)?[sdifxXuc@]|%\d+\$?[sd]?|\\[nrt]|\$[A-Za-z_][A-Za-z0-9_]*|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z{}\\|.!<>^$]",
         &R,
     )
 }
@@ -1307,6 +1308,9 @@ pub fn nhan_dien_engine(thu_muc: &Path) -> &'static str {
     }
     if ten.iter().any(|t| t.ends_with(".pck")) {
         return "Godot";
+    }
+    if ten.contains("rdr2.exe") || ten.iter().any(|t| t.ends_with(".rpf")) {
+        return "Rockstar RAGE";
     }
     ""
 }

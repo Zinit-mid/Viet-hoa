@@ -58,6 +58,7 @@ fn mo_ta(l: LoaiGame) -> &'static str {
         LoaiGame::Rise => "Dịch chữ + phụ đề + lời thoại → lồng tiếng → cài gói mod vào game (không sửa file gốc).",
         LoaiGame::Tr2013 => "Dịch chữ + phụ đề → lồng tiếng → cài vào patch2 (giữ bản gốc).",
         LoaiGame::Shadow => "Dịch chữ → cài gói mod vào game. (Chưa có lồng tiếng.)",
+        LoaiGame::Rdr2 => "Dùng mục Việt hóa Red Dead Redemption 2 (trích xuất .yldb / nạp XML-JSON → dịch → cài qua Lenny's Mod Loader).",
         LoaiGame::Khac => "Tự dò file chữ → dịch → ghi vào game (có sao lưu bản gốc). Chưa có lồng tiếng cho game này.",
     }
 }

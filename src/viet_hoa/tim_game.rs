@@ -32,6 +32,7 @@ pub enum LoaiGame {
     Rise,
     Tr2013,
     Shadow,
+    Rdr2,
     Khac,
 }
 
@@ -47,6 +48,8 @@ impl Game {
             LoaiGame::Tr2013
         } else if steam("750920") || co("SOTTR.exe") {
             LoaiGame::Shadow
+        } else if steam("1174180") || co("RDR2.exe") {
+            LoaiGame::Rdr2
         } else {
             LoaiGame::Khac
         }

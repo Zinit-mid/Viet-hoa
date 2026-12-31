@@ -25,7 +25,7 @@ pub const GIA_MAC_DINH: [f64; 2] = [0.10, 0.50];
 
 fn re_the() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"<[^<>]*>|\{[^{}]*\}|\[EMPTY\]").unwrap())
+    R.get_or_init(|| Regex::new(r"<[^<>]*>|\{[^{}]*\}|\[EMPTY\]|~[^~\r\n]{1,40}~").unwrap())
 }
 
 fn co_chu_anh() -> &'static Regex {

@@ -247,6 +247,9 @@ pub fn chay(game: &Game, t: &TuyChon, dung: &Arc<AtomicBool>, bc: &Bc) -> Result
                 ra.join("\n")
             })
         }
+        LoaiGame::Rdr2 => {
+            bail!("Red Dead Redemption 2 dùng mục riêng trong Việt hóa game (cần trích xuất .yldb / LML trước).")
+        }
         LoaiGame::Khac => {
             let mut v = ViecFile::moi(&game.thu_muc, &game.ten);
             v.viec.dung = dung.clone();

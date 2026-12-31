@@ -10,6 +10,7 @@ use eframe::egui::{self, Color32, RichText};
 
 use crate::viet_hoa::crimson_desert::{self as vcd, CrimsonDesert};
 use crate::viet_hoa::do_file::{self, ViecFile};
+use crate::viet_hoa::rdr2::Rdr2Game;
 use crate::viet_hoa::tim_game::{self, Game, LoaiGame};
 use crate::viet_hoa::tomb_raider::{LoaiTr, TombRaider};
 use crate::viet_hoa::viec_dich::BaoCao;
@@ -61,6 +62,8 @@ pub struct TrangVietHoa {
     cd_tk: Option<(usize, (usize, usize, usize, usize), f64)>,
     /// Tomb Raider (Rise / 2013 / Shadow)
     tr: Option<Arc<Mutex<Option<TombRaider>>>>,
+    /// Red Dead Redemption 2 (RAGE / LML)
+    rdr2: Option<Arc<Mutex<Option<Rdr2Game>>>>,
     /// thống kê đã tính: (số câu bộ nhớ, (dòng, tổng, đã, còn, ký tự), (phụ đề, đã dịch, đã lồng), USD, đã cài)
     tr_tk: Option<(usize, TkTr)>,
     hoi_go: bool,
@@ -154,6 +157,7 @@ impl Default for TrangVietHoa {
             cd_chi_boss: false,
             cd_tk: None,
             tr: None,
+            rdr2: None,
             tr_tk: None,
             hoi_go: false,
             xuat_chu: true,
@@ -619,6 +623,395 @@ impl TrangVietHoa {
                 self.chay_tr("Đang gỡ Việt hóa", |x, _| {
                     x.go().map_err(|e| e.to_string())?;
                     Ok("Đã gỡ Việt hóa – game trở lại tiếng Anh.".into())
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn mo_rdr2(&mut self, i: usize) {
+        let g = &self.games.as_ref().unwrap()[i];
+        let thu_muc = g.thu_muc.clone();
+        self.chon = Some(i);
+        self.viec = None;
+        self.hoi_go = false;
+        *self.tt.lock().unwrap() = TienTrinh::default();
+        let o = Arc::new(Mutex::new(None));
+        self.rdr2 = Some(o.clone());
+        let dung = Arc::new(AtomicBool::new(false));
+        self.dung = dung.clone();
+        *self.dung_g.lock().unwrap() = self.dung.clone();
+        chay_nen(
+            &self.tt,
+            o,
+            "Đang kiểm tra thư mục Red Dead Redemption 2",
+            move |x, _| {
+                let v = Rdr2Game::nap(&thu_muc).map_err(|e| e.to_string())?;
+                *x = Some(v);
+                Ok(String::new())
+            },
+        );
+    }
+
+    fn ve_rdr2(&mut self, ui: &mut egui::Ui) {
+        let Some(o) = self.rdr2.clone() else { return };
+        let ban = self.dang_ban();
+        let Ok(mut g) = o.try_lock() else {
+            ui.label(RichText::new("Red Dead Redemption 2: đang làm việc nền...").weak());
+            return;
+        };
+        let Some(x) = g.as_mut() else {
+            if !ban {
+                ui.label(
+                    RichText::new("Chưa đọc được thư mục Red Dead Redemption 2 (xem lỗi ở trên).")
+                        .color(Color32::LIGHT_RED),
+                );
+            }
+            return;
+        };
+        self.dung = x.viec.dung.clone();
+        *self.dung_g.lock().unwrap() = self.dung.clone();
+
+        let kt = x.kiem_tra.clone();
+        let da_cai = x.da_cai();
+        let theo_muc = x.thong_ke_theo_muc();
+        let (tong, da, con, ky) = x.thong_ke();
+        let usd = x.viec.uoc_tinh_usd(ky);
+        let thu_muc_game = x.thu_muc.clone();
+        let co_cli = crate::viet_hoa::rdr2::co_cong_cu_cli();
+        let so_font = crate::viet_hoa::rdr2::so_file_font_san();
+        let mut hanh_dong: Option<&str> = None;
+        let mut tep_nhap: Option<PathBuf> = None;
+        let mut thu_muc_nhap: Option<PathBuf> = None;
+        let mut tep_csv_xuat: Option<PathBuf> = None;
+        let mut tep_csv_nap: Option<PathBuf> = None;
+        let mut tep_lml_zip: Option<PathBuf> = None;
+
+        the(ui, "RED DEAD REDEMPTION 2 – RAGE ENGINE & LML", |ui| {
+            ui.label(format!(
+                "RDR2.exe: {} • Gói .rpf: {} file ({} MB) • Oodle DLL: {} • rdr2_tool.exe: {}",
+                if kt.co_rdr2_exe { "có" } else { "chưa thấy" },
+                kt.so_file_rpf,
+                kt.tong_bytes_rpf >> 20,
+                if kt.co_oodle_dll { "có" } else { "chưa thấy" },
+                if co_cli { "sẵn sàng" } else { "chưa có" }
+            ));
+            ui.label(format!(
+                "Lenny's Mod Loader (vfs.asi): {} • ASI Loader (dinput8/version.dll): {} • Font Việt (.gfx/.ytd): {} • Đã cài VietHoa: {}",
+                if kt.co_lml_vfs { "đã có" } else { "chưa có" },
+                if kt.co_asi_loader { "đã có" } else { "chưa có" },
+                if so_font > 0 { format!("{so_font} file") } else { "chưa có (nên dùng Cài không dấu)".into() },
+                if da_cai { "có" } else { "chưa" }
+            ));
+            ui.label(
+                RichText::new("Lưu ý: Chỉ dùng bản Việt hóa cho Story Mode (chơi đơn). Không vào Red Dead Online khi đang có mod trong thư mục game.")
+                    .small()
+                    .color(Color32::YELLOW),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(!ban, egui::Button::new("Kiểm tra lại")).clicked() {
+                    hanh_dong = Some("quet_lai");
+                }
+                if ui.button("Mở thư mục game").clicked() {
+                    duong_dan::mo_explorer(&thu_muc_game);
+                }
+                if ui.button("Mở cong_cu\\rdr2").clicked() {
+                    let cc = crate::viet_hoa::rdr2::thu_muc_font();
+                    let _ = std::fs::create_dir_all(&cc);
+                    duong_dan::mo_explorer(&crate::viet_hoa::rdr2::thu_muc_cong_cu());
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Cài LML / ASI Loader (.zip)..."))
+                    .clicked()
+                {
+                    tep_lml_zip = rfd::FileDialog::new()
+                        .set_title("Chọn file .zip Lenny's Mod Loader hoặc ScriptHookRDR2")
+                        .add_filter("ZIP", &["zip"])
+                        .pick_file();
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Trích xuất từ .rpf"))
+                    .clicked()
+                {
+                    hanh_dong = Some("trich_rpf");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Nạp thư mục chữ (.xml/.json)..."))
+                    .clicked()
+                {
+                    thu_muc_nhap = rfd::FileDialog::new()
+                        .set_title("Chọn thư mục chứa .yldb.xml hoặc .json")
+                        .pick_folder();
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Nạp 1 file (.xml/.json)..."))
+                    .clicked()
+                {
+                    tep_nhap = rfd::FileDialog::new()
+                        .add_filter("RDR2 text", &["xml", "json"])
+                        .pick_file();
+                }
+            });
+        });
+
+        the(ui, "DỮ LIỆU CHỮ, ƯU TIÊN & DỊCH THUẬT", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Mức ưu tiên:");
+                for (ma, ten) in [
+                    (0u8, "Tất cả".to_string()),
+                    (1u8, format!("1. Giao diện ({})", theo_muc[0])),
+                    (2u8, format!("2. Cốt truyện ({})", theo_muc[1])),
+                    (3u8, format!("3. Thế giới mở ({})", theo_muc[2])),
+                ] {
+                    if ui.selectable_label(x.uu_tien_loc == ma, ten).clicked() {
+                        x.uu_tien_loc = ma;
+                    }
+                }
+            });
+            if tong == 0 {
+                ui.label("Chưa có câu nào trong mức đang chọn. Hãy bấm \"Trích xuất từ .rpf\" (nếu đã có cong_cu\\rdr2\\rdr2_tool.exe) hoặc nạp file .yldb.xml / .json.");
+            } else {
+                ui.label(format!(
+                    "Đang chọn: {tong} câu • đã dịch {da} • còn {con} câu ({ky} ký tự)"
+                ));
+            }
+            ui.horizontal_wrapped(|ui| {
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    "Dịch offline (miễn phí)",
+                    "Đang dịch",
+                    crate::kieu::TIM,
+                    !ban && con > 0 && dich::offline::co_the_dung(),
+                ) {
+                    hanh_dong = Some("offline");
+                }
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
+                    &format!("Dịch bằng Claude (~{usd:.2} USD)"),
+                    "Đang dịch",
+                    crate::kieu::TIM,
+                    !ban && con > 0 && dich::claude::co_khoa(),
+                ) {
+                    hanh_dong = Some("claude");
+                }
+                if dich::openai::co_cau_hinh()
+                    && crate::kieu::nut_tien_do(
+                        ui,
+                        "viet_hoa",
+                        "Dịch bằng OpenAI",
+                        "Đang dịch",
+                        crate::kieu::TIM,
+                        !ban && con > 0,
+                    )
+                {
+                    hanh_dong = Some("openai");
+                }
+                if ui
+                    .add_enabled(!ban && da > 0, egui::Button::new("AI local sửa câu dịch dở"))
+                    .clicked()
+                {
+                    hanh_dong = Some("ai_sua");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Nạp Kho kiến thức RDR2"))
+                    .clicked()
+                {
+                    hanh_dong = Some("nap_kien_thuc");
+                }
+                if ui
+                    .add_enabled(!ban && da > 0, egui::Button::new("Kiểm tra lỗi thẻ (QA)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("qa");
+                }
+                if ui
+                    .add_enabled(!ban && tong > 0, egui::Button::new("Xuất CSV..."))
+                    .clicked()
+                {
+                    tep_csv_xuat = rfd::FileDialog::new()
+                        .set_file_name("rdr2_viet_hoa.csv")
+                        .add_filter("CSV", &["csv"])
+                        .save_file();
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Nạp CSV..."))
+                    .clicked()
+                {
+                    tep_csv_nap = rfd::FileDialog::new()
+                        .add_filter("CSV", &["csv"])
+                        .pick_file();
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!ban && da > 0, egui::Button::new("Cài vào game (có dấu)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("cai_co_dau");
+                }
+                if ui
+                    .add_enabled(!ban && da > 0, egui::Button::new("Cài (không dấu)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("cai_khong_dau");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Tạo khung LML (lml/VietHoa)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("tao_lml");
+                }
+                if da_cai
+                    && ui
+                        .add_enabled(!ban, egui::Button::new("Gỡ Việt hóa (lml/VietHoa)"))
+                        .clicked()
+                {
+                    hanh_dong = Some("go_lml");
+                }
+            });
+        });
+
+        drop(g);
+        if let Some(p) = tep_lml_zip {
+            chay_nen(&self.tt, o, "Đang cài LML / ASI Loader vào game", move |x, bc| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                let n = x.cai_lml_tu_zip(&p, &|m| bc.bao(m)).map_err(|e| e.to_string())?;
+                Ok(format!("Đã giải nén {n} file vào thư mục game."))
+            });
+            return;
+        }
+        if let Some(dir) = thu_muc_nhap {
+            chay_nen(&self.tt, o, "Đang nạp thư mục chữ RDR2", move |x, bc| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                let n = x.nap_thu_muc_chu(&dir, &|m| bc.bao(m)).map_err(|e| e.to_string())?;
+                Ok(format!("Đã nạp {n} mục chữ cho Red Dead Redemption 2."))
+            });
+            return;
+        }
+        if let Some(p) = tep_nhap {
+            chay_nen(&self.tt, o, "Đang nạp file chữ RDR2", move |x, _| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                let n = x.nap_tu_tep(&p).map_err(|e| e.to_string())?;
+                Ok(format!("Đã nạp {n} mục chữ cho Red Dead Redemption 2."))
+            });
+            return;
+        }
+        if let Some(p) = tep_csv_xuat {
+            chay_nen(&self.tt, o, "Đang xuất CSV RDR2", move |x, _| {
+                let x = x.as_ref().ok_or("chưa mở được game")?;
+                let n = x.xuat_csv(&p).map_err(|e| e.to_string())?;
+                Ok(format!("Đã xuất {n} dòng ra {}", p.display()))
+            });
+            return;
+        }
+        if let Some(p) = tep_csv_nap {
+            chay_nen(&self.tt, o, "Đang nạp CSV RDR2", move |x, _| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                let n = x.nap_csv(&p).map_err(|e| e.to_string())?;
+                Ok(format!("Đã nạp {n} câu dịch từ CSV vào bộ nhớ."))
+            });
+            return;
+        }
+        match hanh_dong {
+            Some("quet_lai") => {
+                chay_nen(&self.tt, o, "Đang kiểm tra lại thư mục RDR2", |x, _| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    x.quet_lai();
+                    Ok("Đã cập nhật trạng thái thư mục Red Dead Redemption 2.".into())
+                });
+            }
+            Some("trich_rpf") => {
+                chay_nen(&self.tt, o, "Đang trích xuất chữ RDR2 từ .rpf", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let n = x.trich_xuat_tu_rpf(&|m| bc.bao(m)).map_err(|e| e.to_string())?;
+                    Ok(format!("Đã trích xuất và nạp {n} mục chữ RDR2."))
+                });
+            }
+            Some("tao_lml") => {
+                chay_nen(&self.tt, o, "Đang tạo khung LML VietHoa", |x, _| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let p = x.tao_khung_lml().map_err(|e| e.to_string())?;
+                    Ok(format!("Đã tạo khung mod LML tại {}", p.display()))
+                });
+            }
+            Some("go_lml") => {
+                chay_nen(&self.tt, o, "Đang gỡ Việt hóa RDR2", |x, _| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    x.go_lml().map_err(|e| e.to_string())?;
+                    Ok("Đã gỡ thư mục lml/VietHoa khỏi game.".into())
+                });
+            }
+            Some("cai_co_dau") | Some("cai_khong_dau") => {
+                let khong_dau = hanh_dong == Some("cai_khong_dau");
+                chay_nen(&self.tt, o, "Đang cài Việt hóa RDR2 vào LML", move |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let n = x
+                        .cai_vao_game(khong_dau, &|m| bc.bao(m))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!("Đã xuất {n} file vào lml/VietHoa (không dấu: {khong_dau})."))
+                });
+            }
+            Some("offline") => {
+                chay_nen(&self.tt, o, "Đang dịch offline RDR2", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let cau = x.cau_can_dich();
+                    x.viec.chay_offline(cau, bc).map_err(|e| e.to_string())?;
+                    Ok("Đã dịch xong các câu hiện có.".into())
+                });
+            }
+            Some("claude") => {
+                let gh = self.gioi_han;
+                chay_nen(&self.tt, o, "Đang dịch RDR2 bằng Claude", move |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let cau = x.cau_can_dich();
+                    x.viec.chay_claude(cau, gh, bc).map_err(|e| e.to_string())?;
+                    Ok("Đã dịch xong bằng Claude.".into())
+                });
+            }
+            Some("openai") => {
+                chay_nen(&self.tt, o, "Đang dịch RDR2 bằng OpenAI", move |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let cau = x.cau_can_dich();
+                    x.viec.chay_openai(cau, bc).map_err(|e| e.to_string())?;
+                    Ok("Đã dịch xong bằng OpenAI.".into())
+                });
+            }
+            Some("ai_sua") => {
+                chay_nen(&self.tt, o, "AI local đang soát câu RDR2", |x, bc| {
+                    let _ai = crate::ai_local::KhoaLongTieng::vao().map_err(|e| e.to_string())?;
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let kq = x.viec.ai_soat(false, bc).map_err(|e| e.to_string())?;
+                    Ok(format!("AI đã soát xong: sửa {} câu.", kq.da_sua))
+                });
+            }
+            Some("nap_kien_thuc") => {
+                chay_nen(&self.tt, o, "Đang nạp Kho kiến thức RDR2", |_, _| {
+                    let n = crate::kho_kien_thuc::nap_kien_thuc_rdr2_mac_dinh()
+                        .map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        Ok("Kho kiến thức RDR2 đã có sẵn trước đó.".into())
+                    } else {
+                        Ok(format!("Đã nạp {n} mục Kho kiến thức RDR2 cho AI local."))
+                    }
+                });
+            }
+            Some("qa") => {
+                chay_nen(&self.tt, o, "Đang kiểm tra lỗi thẻ RDR2", |x, _| {
+                    let x = x.as_ref().ok_or("chưa mở được game")?;
+                    let (da_dich, loi, mau) = x.kiem_tra_qa();
+                    if loi == 0 {
+                        Ok(format!(
+                            "QA đạt chuẩn: đã kiểm {da_dich} câu dịch, không có lỗi thẻ ~...~!"
+                        ))
+                    } else {
+                        Ok(format!(
+                            "QA kiểm {da_dich} câu → phát hiện {loi} câu lệch thẻ ~...~. Ví dụ:\n{}",
+                            mau.join("\n")
+                        ))
+                    }
                 });
             }
             _ => {}
@@ -1305,6 +1698,7 @@ impl TrangVietHoa {
         let mut mo: Option<usize> = None;
         let mut mo_cd: Option<usize> = None;
         let mut mo_tr: Option<usize> = None;
+        let mut mo_rdr2: Option<usize> = None;
         let mut mo_eng: Option<usize> = None;
         let mut tim_lai = false;
         let mut bo_tay: Option<PathBuf> = None;
@@ -1333,6 +1727,7 @@ impl TrangVietHoa {
                 self.viec = None;
                 self.cd = None;
                 self.tr = None;
+                self.rdr2 = None;
                 self.eng = None;
                 *self.tt.lock().unwrap() = TienTrinh::default();
                 return;
@@ -1369,7 +1764,8 @@ impl TrangVietHoa {
                             ui.label(RichText::new(nguon).weak());
                             let la_cd = g.loai() == LoaiGame::CrimsonDesert;
                             let la_tr = loai_tr(g.loai());
-                            let la_eng = if la_cd || la_tr.is_some() {
+                            let la_rdr2 = g.loai() == LoaiGame::Rdr2;
+                            let la_eng = if la_cd || la_tr.is_some() || la_rdr2 {
                                 None
                             } else {
                                 *eng_loai
@@ -1402,6 +1798,19 @@ impl TrangVietHoa {
                                         .clicked()
                                     {
                                         mo_cd = Some(i);
+                                    }
+                                } else if la_rdr2 {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("Việt hóa Red Dead Redemption 2")
+                                                    .strong(),
+                                            )
+                                            .selected(chon),
+                                        )
+                                        .clicked()
+                                    {
+                                        mo_rdr2 = Some(i);
                                     }
                                 } else if let Some(ten) = la_eng {
                                     if ui
@@ -1468,6 +1877,7 @@ impl TrangVietHoa {
             self.viec = None;
             self.cd = None;
             self.tr = None;
+            self.rdr2 = None;
             self.eng = None;
             self.eng_loai.clear();
             return;
@@ -1475,6 +1885,7 @@ impl TrangVietHoa {
         if let Some(i) = mo_cd {
             if !self.dang_ban() {
                 self.tr = None;
+                self.rdr2 = None;
                 self.eng = None;
                 self.mo_cd(i);
             }
@@ -1482,12 +1893,22 @@ impl TrangVietHoa {
         if let Some(i) = mo_tr {
             if !self.dang_ban() {
                 self.cd = None;
+                self.rdr2 = None;
                 self.eng = None;
                 self.mo_tr(i);
             }
         }
+        if let Some(i) = mo_rdr2 {
+            if !self.dang_ban() {
+                self.cd = None;
+                self.tr = None;
+                self.eng = None;
+                self.mo_rdr2(i);
+            }
+        }
         if let Some(i) = mo_eng {
             if !self.dang_ban() {
+                self.rdr2 = None;
                 self.mo_eng(i, false);
             }
         }
@@ -1501,6 +1922,7 @@ impl TrangVietHoa {
             if !self.dang_ban() {
                 self.cd = None;
                 self.tr = None;
+                self.rdr2 = None;
                 self.eng = None;
                 let g = &self.games.as_ref().unwrap()[i];
                 self.chon = Some(i);
@@ -1527,6 +1949,10 @@ impl TrangVietHoa {
         }
         if self.tr.is_some() {
             self.ve_tr(ui);
+            return;
+        }
+        if self.rdr2.is_some() {
+            self.ve_rdr2(ui);
             return;
         }
         if self.eng.is_some() {
