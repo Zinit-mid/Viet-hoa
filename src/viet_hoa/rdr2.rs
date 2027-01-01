@@ -224,28 +224,59 @@ impl Rdr2Game {
         Ok(dich)
     }
 
-    /// Trích xuất toàn bộ bảng chữ tiếng Anh `.yldb` từ các file `.rpf` bằng OpenRAGE CLI.
-    pub fn trich_xuat_tu_rpf(&mut self, bao: &dyn Fn(&str)) -> Result<usize> {
+    /// Nạp khóa giải mã RPF8 của RDR2 (từ file `RDR2.DMP` tạo bằng Task Manager hoặc `secrets.bin`)
+    /// và lập danh mục tên file bằng `openrage rdr2-keys` + `openrage rdr2-names` (chỉ cần làm 1 lần).
+    pub fn nap_khoa_rdr2(&mut self, tep: &Path, bao: &dyn Fn(&str)) -> Result<String> {
         let cli = tai_openrage(bao)?;
-
-        bao("Đang đọc khóa giải mã RPF8 từ RDR2.exe (OpenRAGE)...");
-        let out_keys = Command::new(&cli)
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["keys", "--use-game", "rdr2", "--game"])
-            .arg(&self.thu_muc)
+        let la_dump = tep
+            .extension()
+            .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("dmp"));
+        bao(if la_dump {
+            "Đang trích khóa giải mã RDR2 từ file memory dump (.DMP) – mất khoảng 1–2 phút..."
+        } else {
+            "Đang nạp khóa giải mã RDR2 từ file khóa..."
+        });
+        let mut cmd = Command::new(&cli);
+        cmd.creation_flags(CREATE_NO_WINDOW).arg("rdr2-keys");
+        if la_dump {
+            cmd.arg("--dump").arg(tep);
+        } else {
+            cmd.arg("--file").arg(tep);
+        }
+        cmd.arg(&self.thu_muc);
+        let out_keys = cmd
             .output()
-            .map_err(|e| anyhow!("Không chạy được openrage.exe keys: {e}"))?;
+            .map_err(|e| anyhow!("Không chạy được openrage.exe rdr2-keys: {e}"))?;
         if !out_keys.status.success() {
             let err = String::from_utf8_lossy(&out_keys.stderr);
             let out = String::from_utf8_lossy(&out_keys.stdout);
             bail!(
-                "OpenRAGE đọc khóa RDR2.exe thất bại: {} {}",
+                "OpenRAGE nạp khóa RDR2 thất bại: {} {}",
                 err.trim(),
                 out.trim()
             );
         }
+        let kq_khoa = String::from_utf8_lossy(&out_keys.stdout).trim().to_string();
 
-        bao("Đang dò danh sách file chữ .yldb trong 24 gói .rpf...");
+        bao("Đang lập danh mục tên file trong các gói .rpf (chỉ làm lần đầu)...");
+        let _ = Command::new(&cli)
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg("rdr2-names")
+            .arg(&self.thu_muc)
+            .output();
+
+        Ok(if kq_khoa.is_empty() {
+            "Đã nạp khóa RDR2 thành công! Bây giờ hãy bấm \"Trích xuất chữ từ .rpf (OpenRAGE)\".".into()
+        } else {
+            format!("Đã nạp khóa RDR2 thành công ({kq_khoa}). Bây giờ hãy bấm \"Trích xuất chữ từ .rpf (OpenRAGE)\".")
+        })
+    }
+
+    /// Trích xuất toàn bộ bảng chữ tiếng Anh `.yldb` từ các file `.rpf` bằng OpenRAGE CLI.
+    pub fn trich_xuat_tu_rpf(&mut self, bao: &dyn Fn(&str)) -> Result<usize> {
+        let cli = tai_openrage(bao)?;
+
+        bao("Đang dò danh sách file chữ .yldb trong các gói .rpf...");
         let out_find = Command::new(&cli)
             .creation_flags(CREATE_NO_WINDOW)
             .args(["find", "*.yldb", "--use-game", "rdr2", "--game"])
@@ -254,6 +285,12 @@ impl Rdr2Game {
             .map_err(|e| anyhow!("Không chạy được openrage.exe find: {e}"))?;
         if !out_find.status.success() {
             let err = String::from_utf8_lossy(&out_find.stderr);
+            let low = err.to_lowercase();
+            if low.contains("rdr2-keys") || low.contains("no rdr2 keys") || low.contains("keys") {
+                bail!(
+                    "Chưa có khóa giải mã RDR2. Hãy làm 1 lần duy nhất: mở game RDR2 tới menu chính → mở Task Manager → chuột phải RDR2.exe → Create memory dump file → bấm nút \"Nạp khóa RDR2 (.DMP / secrets.bin)...\" chọn file RDR2.DMP vừa tạo."
+                );
+            }
             bail!("OpenRAGE find *.yldb thất bại: {}", err.trim());
         }
 

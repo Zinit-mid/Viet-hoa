@@ -686,6 +686,7 @@ impl TrangVietHoa {
         let mut tep_csv_xuat: Option<PathBuf> = None;
         let mut tep_csv_nap: Option<PathBuf> = None;
         let mut tep_lml_zip: Option<PathBuf> = None;
+        let mut tep_khoa_rdr2: Option<PathBuf> = None;
 
         the(ui, "RED DEAD REDEMPTION 2 – RAGE ENGINE & LML", |ui| {
             ui.add(
@@ -727,7 +728,17 @@ impl TrangVietHoa {
             );
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(!ban, egui::Button::new("Trích xuất chữ từ .rpf (OpenRAGE)"))
+                    .add_enabled(!ban, egui::Button::new("1. Nạp khóa RDR2 (.DMP / secrets.bin)..."))
+                    .on_hover_text("Chỉ làm 1 lần: mở game RDR2 tới menu chính → Task Manager → chuột phải RDR2.exe → Create memory dump file → chọn RDR2.DMP")
+                    .clicked()
+                {
+                    tep_khoa_rdr2 = rfd::FileDialog::new()
+                        .set_title("Chọn file RDR2.DMP (từ Task Manager) hoặc secrets.bin")
+                        .add_filter("RDR2 dump / key", &["dmp", "bin"])
+                        .pick_file();
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("2. Trích xuất chữ từ .rpf (OpenRAGE)"))
                     .clicked()
                 {
                     hanh_dong = Some("trich_rpf");
@@ -907,6 +918,13 @@ impl TrangVietHoa {
         });
 
         drop(g);
+        if let Some(p) = tep_khoa_rdr2 {
+            chay_nen(&self.tt, o, "Đang nạp khóa giải mã RDR2 (OpenRAGE)", move |x, bc| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                x.nap_khoa_rdr2(&p, &|m| bc.bao(m)).map_err(|e| e.to_string())
+            });
+            return;
+        }
         if let Some(p) = tep_lml_zip {
             chay_nen(&self.tt, o, "Đang cài LML / ASI Loader vào game", move |x, bc| {
                 let x = x.as_mut().ok_or("chưa mở được game")?;
