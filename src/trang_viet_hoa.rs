@@ -822,6 +822,16 @@ impl TrangVietHoa {
                 if crate::kieu::nut_tien_do(
                     ui,
                     "viet_hoa",
+                    "Dịch bằng AI local (Ollama)",
+                    "Đang dịch AI",
+                    crate::kieu::TIM,
+                    !ban && con > 0,
+                ) {
+                    hanh_dong = Some("ai_local");
+                }
+                if crate::kieu::nut_tien_do(
+                    ui,
+                    "viet_hoa",
                     "Dịch offline (miễn phí)",
                     "Đang dịch",
                     crate::kieu::TIM,
@@ -1013,6 +1023,14 @@ impl TrangVietHoa {
                     Ok(format!("Đã xuất {n} file vào lml/VietHoa (không dấu: {khong_dau})."))
                 });
             }
+            Some("ai_local") => {
+                chay_nen(&self.tt, o, "Đang dịch RDR2 bằng AI local", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let cau = x.cau_can_dich();
+                    x.viec.chay_ai_local(cau, bc).map_err(|e| e.to_string())?;
+                    Ok("Đã dịch xong bằng AI local.".into())
+                });
+            }
             Some("offline") => {
                 chay_nen(&self.tt, o, "Đang dịch offline RDR2", |x, bc| {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
@@ -1040,7 +1058,6 @@ impl TrangVietHoa {
             }
             Some("ai_sua") => {
                 chay_nen(&self.tt, o, "AI local đang soát câu RDR2", |x, bc| {
-                    let _ai = crate::ai_local::KhoaLongTieng::vao().map_err(|e| e.to_string())?;
                     let x = x.as_mut().ok_or("chưa mở được game")?;
                     let kq = x.viec.ai_soat(false, bc).map_err(|e| e.to_string())?;
                     Ok(format!("AI đã soát xong: sửa {} câu.", kq.thay_doi.len()))

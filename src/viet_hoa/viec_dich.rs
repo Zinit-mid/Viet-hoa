@@ -977,15 +977,29 @@ impl ViecDich {
                 .collect())
         };
         let mut xong = 0;
+        let mut loi_lien_tiep = 0usize;
         let mut lan_luu = Instant::now();
         for lo in ds.chunks(24) {
             if self.dung.load(Ordering::SeqCst) {
                 break;
             }
-            let kq = offline_lo(lo, &dich_cau).unwrap_or_else(|e| {
-                bc.bao(&format!("Lỗi dịch offline ({e}) – bỏ qua lô này"));
-                vec![None; lo.len()]
-            });
+            let kq = match offline_lo(lo, &dich_cau) {
+                Ok(v) => {
+                    loi_lien_tiep = 0;
+                    v
+                }
+                Err(e) => {
+                    loi_lien_tiep += 1;
+                    bc.bao(&format!("Lỗi dịch offline ({e}) – bỏ qua lô này"));
+                    if loi_lien_tiep >= 3 {
+                        self.luu()?;
+                        return Err(anyhow!(
+                            "Dịch offline lỗi liên tiếp 3 lô ({e}). Hãy thử Cài đặt → Tải công cụ còn thiếu, hoặc dùng nút Dịch bằng AI local (Ollama)."
+                        ));
+                    }
+                    vec![None; lo.len()]
+                }
+            };
             {
                 let mut bn = self.bo_nho.lock().unwrap_or_else(|e| e.into_inner());
                 for (en, vi) in lo.iter().zip(kq) {
@@ -1083,6 +1097,85 @@ impl ViecDich {
                         }
                     }
                 }
+            }
+        }
+        self.luu()?;
+        let con = self.cau_can_dich(ds.iter().map(String::as_str));
+        self.loi = con.len();
+        if !con.is_empty() && !self.dung.load(Ordering::SeqCst) {
+            self.ghi_cau_chua_dich(&con);
+        }
+        Ok(!self.dung.load(Ordering::SeqCst) && con.is_empty())
+    }
+
+    /// Dịch trực tiếp bằng AI local (Ollama, vd qwen3-vl:8b-instruct) theo lô 16 câu, kèm Kho kiến thức.
+    pub fn chay_ai_local(&mut self, ds: Vec<String>, bc: &dyn BaoCao) -> Result<bool> {
+        let tong = ds.len();
+        if tong == 0 {
+            bc.bao("Đã dịch xong hết.");
+            return Ok(true);
+        }
+        crate::ai_local::tu_mo(&|m| bc.bao(m))?;
+        let _thuc = duong_dan::GiuMayThuc::moi();
+        self.dung.store(false, Ordering::SeqCst);
+        self.loi = 0;
+        let mh = crate::ai_local::mo_hinh();
+        bc.bao(&format!("Bắt đầu dịch {tong} câu bằng AI local ({mh})..."));
+
+        let (huong_dan, bang_ten) = (self.huong_dan.clone(), self.bang_ten.clone());
+        let game = self.ten_game.clone();
+        let dich_ai = |cau: &[String]| -> Result<Vec<String>> {
+            let gop = cau.join("\n");
+            let ten: Vec<String> = bang_ten.trong(&gop).into_iter().collect();
+            let hd = kem_kien_thuc(&huong_dan, &game, &gop);
+            let ra = crate::ai_local::dich_lo(cau, &hd, &ten)?;
+            Ok(ra
+                .into_iter()
+                .zip(cau)
+                .map(|(v, en)| crate::dich::the::bo_lap_doi(en, &v))
+                .collect())
+        };
+
+        let mut xong = 0usize;
+        let mut loi_lien_tiep = 0usize;
+        let mut lan_luu = Instant::now();
+        for lo in ds.chunks(16) {
+            if self.dung.load(Ordering::SeqCst) {
+                break;
+            }
+            let kq = match offline_lo(lo, &dich_ai) {
+                Ok(v) => {
+                    loi_lien_tiep = 0;
+                    v
+                }
+                Err(e) => {
+                    loi_lien_tiep += 1;
+                    bc.bao(&format!("AI local lỗi lô ({e}) – thử lô tiếp..."));
+                    if loi_lien_tiep >= 3 {
+                        self.luu()?;
+                        return Err(anyhow!("AI local lỗi liên tiếp 3 lô: {e}"));
+                    }
+                    vec![None; lo.len()]
+                }
+            };
+            {
+                let mut bn = self.bo_nho.lock().unwrap_or_else(|e| e.into_inner());
+                for (en, vi) in lo.iter().zip(kq) {
+                    if let Some(vi) = vi {
+                        if (self.the)(en) == (self.the)(&vi)
+                            && !crate::dich::the::bi_lap(en, &vi)
+                        {
+                            bn.insert(en.clone(), crate::dich::ap_dung_sua(&vi));
+                            self.da_doi += 1;
+                        }
+                    }
+                }
+            }
+            xong += lo.len();
+            bc.tien_do(xong, tong, 0.0);
+            if lan_luu.elapsed().as_secs() > 30 {
+                self.luu()?;
+                lan_luu = Instant::now();
             }
         }
         self.luu()?;

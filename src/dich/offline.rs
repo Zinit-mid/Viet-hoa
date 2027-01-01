@@ -149,7 +149,7 @@ fn khoi_dong() -> Result<TienTrinh> {
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
     let vao = con
@@ -164,7 +164,21 @@ fn khoi_dong() -> Result<TienTrinh> {
     let mut dong = String::new();
     ra.read_line(&mut dong)?;
     if !dong.starts_with("SAN_SANG") {
-        bail!("Dịch offline không khởi động được");
+        let mut err_msg = String::new();
+        if let Some(mut se) = con.stderr.take() {
+            let _ = std::io::Read::read_to_string(&mut se, &mut err_msg);
+        }
+        let chi_tiet = err_msg
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .trim();
+        if chi_tiet.is_empty() {
+            bail!("Dịch offline không khởi động được (thử Cài đặt → Tải công cụ còn thiếu)");
+        } else {
+            bail!("Dịch offline không khởi động được: {chi_tiet}");
+        }
     }
     Ok(TienTrinh { _con: con, vao, ra })
 }
