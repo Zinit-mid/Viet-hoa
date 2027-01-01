@@ -680,6 +680,8 @@ impl TrangVietHoa {
         let thu_muc_game = x.thu_muc.clone();
         let co_openrage = crate::viet_hoa::rdr2::co_openrage();
         let so_font = crate::viet_hoa::rdr2::so_file_font_san();
+        let so_awc = x.awc_list.len();
+        let co_vieneu = crate::viet_hoa::giong_vieneu::tim_vieneu().is_some();
         let mut hanh_dong: Option<&str> = None;
         let mut tep_nhap: Option<PathBuf> = None;
         let mut thu_muc_nhap: Option<PathBuf> = None;
@@ -687,6 +689,8 @@ impl TrangVietHoa {
         let mut tep_csv_nap: Option<PathBuf> = None;
         let mut tep_lml_zip: Option<PathBuf> = None;
         let mut tep_khoa_rdr2: Option<PathBuf> = None;
+        let mut tep_awc_csv_xuat: Option<PathBuf> = None;
+        let mut tep_awc_long: Option<(PathBuf, PathBuf)> = None;
 
         the(ui, "RED DEAD REDEMPTION 2 – RAGE ENGINE & LML", |ui| {
             ui.add(
@@ -900,6 +904,13 @@ impl TrangVietHoa {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 if ui
+                    .add_enabled(!ban, egui::Button::new("Tạo font Việt có dấu (tự động từ game)"))
+                    .on_hover_text("Tự trích font .gfx của RDR2, chèn 134 chữ tiếng Việt có dấu giữ nguyên nét chữ gốc vào cong_cu\\rdr2\\fonts")
+                    .clicked()
+                {
+                    hanh_dong = Some("tao_font");
+                }
+                if ui
                     .add_enabled(!ban && da > 0, egui::Button::new("Cài vào game (có dấu)"))
                     .clicked()
                 {
@@ -927,7 +938,74 @@ impl TrangVietHoa {
             });
         });
 
+        the(ui, "LỒNG TIẾNG RDR2 (.AWC + VIENEU)", |ui| {
+            ui.add(
+                egui::Label::new(format!(
+                    "Gói âm thanh .awc đã quét: {so_awc} • VieNeu TTS: {} • Hỗ trợ thay thoại trong gói bank .awc qua Lenny's Mod Loader (lưu ý: chưa thay được stream nhạc/cutscene dài).",
+                    if co_vieneu { "sẵn sàng" } else { "chưa thấy (Cài đặt → Tải công cụ)" }
+                ))
+                .wrap(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!ban, egui::Button::new("1. Quét gói âm thanh (.awc)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("quet_awc");
+                }
+                if ui
+                    .add_enabled(!ban && so_awc > 0, egui::Button::new("2. Xuất bảng CSV lồng tiếng..."))
+                    .clicked()
+                {
+                    tep_awc_csv_xuat = rfd::FileDialog::new()
+                        .set_file_name("rdr2_long_tieng.csv")
+                        .add_filter("CSV", &["csv"])
+                        .save_file();
+                }
+                if ui
+                    .add_enabled(!ban && co_vieneu, egui::Button::new("3. Lồng tiếng từ CSV (VieNeu) & cài LML..."))
+                    .clicked()
+                {
+                    if let Some(csv_p) = rfd::FileDialog::new()
+                        .set_title("Chọn file CSV lồng tiếng RDR2 (awc_vpath, clip_name, viet_text)")
+                        .add_filter("CSV", &["csv"])
+                        .pick_file()
+                    {
+                        if let Some(wav_p) = rfd::FileDialog::new()
+                            .set_title("Chọn file giọng mẫu (.wav) để VieNeu đọc")
+                            .add_filter("WAV", &["wav"])
+                            .pick_file()
+                        {
+                            tep_awc_long = Some((csv_p, wav_p));
+                        }
+                    }
+                }
+            });
+        });
+
         drop(g);
+        if let Some(p) = tep_awc_csv_xuat {
+            chay_nen(&self.tt, o, "Đang xuất bảng CSV âm thanh RDR2", move |x, bc| {
+                let x = x.as_ref().ok_or("chưa mở được game")?;
+                let n = x
+                    .xuat_csv_am_thanh_mau(&p, &|m| bc.bao(m))
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Đã xuất {n} clip âm thanh mẫu ra {}", p.display()))
+            });
+            return;
+        }
+        if let Some((csv_p, wav_p)) = tep_awc_long {
+            chay_nen(&self.tt, o, "Đang lồng tiếng RDR2 bằng VieNeu", move |x, bc| {
+                let x = x.as_mut().ok_or("chưa mở được game")?;
+                let (so_awc, so_clip) = x
+                    .long_tieng_bang_csv(&csv_p, &wav_p, &|m| bc.bao(m))
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Đã lồng tiếng {so_clip} clip và đóng gói {so_awc} file .awc vào lml/VietHoa!"
+                ))
+            });
+            return;
+        }
         if let Some(p) = tep_khoa_rdr2 {
             chay_nen(&self.tt, o, "Đang nạp khóa giải mã RDR2 (OpenRAGE)", move |x, bc| {
                 let x = x.as_mut().ok_or("chưa mở được game")?;
@@ -997,6 +1075,26 @@ impl TrangVietHoa {
                         .tai_va_cai_asi_loader(&|m| bc.bao(m))
                         .map_err(|e| e.to_string())?;
                     Ok(format!("Đã cài ASI Loader tại {}", p.display()))
+                });
+            }
+            Some("tao_font") => {
+                chay_nen(&self.tt, o, "Đang tạo font tiếng Việt có dấu cho RDR2", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let (so_tep, tong_chu) = x
+                        .tao_font_viet_tu_game(&|m| bc.bao(m))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "Đã tạo {so_tep} file font tiếng Việt ({tong_chu} ký tự có dấu) vào cong_cu\\rdr2\\fonts! Bây giờ bạn có thể bấm \"Cài vào game (có dấu)\"."
+                    ))
+                });
+            }
+            Some("quet_awc") => {
+                chay_nen(&self.tt, o, "Đang quét gói âm thanh .awc của RDR2", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let n = x
+                        .quet_am_thanh_awc(&|m| bc.bao(m))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!("Đã quét thấy {n} gói âm thanh .awc trong RDR2."))
                 });
             }
             Some("tao_lml") => {
