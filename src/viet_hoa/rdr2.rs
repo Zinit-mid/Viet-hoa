@@ -1,4 +1,4 @@
-//! Việt hóa Red Dead Redemption 2 (Rockstar RAGE Engine, `.rpf` / `.yldb` + Lenny's Mod Loader).
+//! Việt hóa Red Dead Redemption 2 (Rockstar RAGE Engine, `.rpf` / `.yldb` + OpenRAGE CLI + Lenny's Mod Loader).
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
@@ -9,17 +9,31 @@ use std::process::Command;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::duong_dan;
 use crate::viet_hoa::do_file::bo_dau;
 use crate::viet_hoa::viec_dich::{khong_can_dich, BangTen, ViecDich};
 use viet_hoa_core::rdr2::{
-    doc_codewalker_xml, ghi_codewalker_xml, kiem_tra_the_rdr2, kiem_tra_thu_muc,
-    la_file_font_rdr2, phan_loai_tep_yldb, tao_install_xml, tao_install_xml_day_du,
-    KiemTraThuMucRdr2,
+    doc_codewalker_xml, doc_oxt, duong_dan_lml_tu_vpath, ghi_codewalker_xml, ghi_oxt,
+    kiem_tra_the_rdr2, kiem_tra_thu_muc, la_file_font_rdr2, la_tep_tieng_anh_rdr2,
+    phan_loai_tep_yldb, tao_install_xml, tao_install_xml_day_du, KiemTraThuMucRdr2,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const URL_OPENRAGE: &str =
+    "https://github.com/Two-Play/openRAGE/releases/download/v0.10.0/openrage-v0.10.0-windows-x86_64.zip";
+const SHA256_OPENRAGE: &str =
+    "39957144ac181b7408cb7085cf2b43dbbb616d0613253c3b016c67ce37d8e2d8";
+
+const URL_ASI_LOADER: &str =
+    "https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/download/v10.1.4/Ultimate-ASI-Loader-NoPDB_x64.zip";
+const SHA256_ASI_LOADER: &str =
+    "d16e0fccf13b92c07baf41ef5b3394a085a03027f07186a1fc44085c574ca461";
+
+pub const URL_TRANG_LML: &str =
+    "https://www.rdr2mods.com/downloads/rdr2/tools/76-lennys-mod-loader-rdr/";
 
 const HUONG_DAN_RDR2: &str = "Bạn là dịch giả chuyên Việt hóa game Red Dead Redemption 2 (lấy bối cảnh miền Tây Hoa Kỳ năm 1899).
 Bạn nhận một mảng JSON các chuỗi tiếng Anh và trả về mảng JSON các bản dịch tiếng Việt.
@@ -47,12 +61,12 @@ pub fn thu_muc_cong_cu() -> PathBuf {
     duong_dan::cong_cu().join("rdr2")
 }
 
-pub fn cong_cu_cli() -> PathBuf {
-    thu_muc_cong_cu().join("rdr2_tool.exe")
+pub fn duong_openrage() -> PathBuf {
+    thu_muc_cong_cu().join("openrage.exe")
 }
 
-pub fn co_cong_cu_cli() -> bool {
-    cong_cu_cli().is_file()
+pub fn co_openrage() -> bool {
+    duong_openrage().is_file()
 }
 
 pub fn thu_muc_font() -> PathBuf {
@@ -63,6 +77,72 @@ pub fn so_file_font_san() -> usize {
     let mut ds = Vec::new();
     thu_thap_font(&thu_muc_font(), &mut ds);
     ds.len()
+}
+
+fn tai_va_kiem_sha256(url: &str, sha256_dung: &str, gioi_han: u64) -> Result<Vec<u8>> {
+    let resp = ureq::get(url)
+        .timeout(std::time::Duration::from_secs(300))
+        .call()
+        .with_context(|| format!("tải {url} thất bại"))?;
+    let mut bytes = Vec::new();
+    resp.into_reader()
+        .take(gioi_han)
+        .read_to_end(&mut bytes)
+        .context("đọc dữ liệu tải về")?;
+    let mut h = Sha256::new();
+    h.update(&bytes);
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if hex != sha256_dung {
+        bail!("SHA-256 không khớp ({hex})");
+    }
+    Ok(bytes)
+}
+
+/// Tải tự động OpenRAGE CLI v0.10.0 (`openrage.exe`) từ GitHub về `cong_cu\rdr2\`.
+pub fn tai_openrage(bao: &dyn Fn(&str)) -> Result<PathBuf> {
+    let dich = duong_openrage();
+    if dich.is_file() {
+        return Ok(dich);
+    }
+    bao("Đang tải OpenRAGE v0.10.0 (~57 MB) từ GitHub...");
+    let bytes = tai_va_kiem_sha256(URL_OPENRAGE, SHA256_OPENRAGE, 200 << 20)?;
+    bao("Đang giải nén openrage.exe...");
+    let mut ar = zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("mở zip OpenRAGE")?;
+    let goc = thu_muc_cong_cu();
+    std::fs::create_dir_all(&goc)?;
+    let mut thay = false;
+    for i in 0..ar.len() {
+        let mut f = ar.by_index(i)?;
+        let Some(rel) = f.enclosed_name() else {
+            continue;
+        };
+        if f.is_dir() {
+            continue;
+        }
+        let ten = rel
+            .file_name()
+            .map(|x| x.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            ten.as_str(),
+            "openrage.exe" | "license" | "license-agpl-3.0" | "notice.md"
+        ) {
+            let mut buf = Vec::new();
+            f.read_to_end(&mut buf)?;
+            let ten_goc = rel
+                .file_name()
+                .map(|x| x.to_string_lossy().into_owned())
+                .unwrap_or(ten.clone());
+            duong_dan::ghi_file(&goc.join(ten_goc), &buf)?;
+            if ten == "openrage.exe" {
+                thay = true;
+            }
+        }
+    }
+    if !thay {
+        bail!("không thấy openrage.exe trong gói zip tải về");
+    }
+    Ok(dich)
 }
 
 pub struct Rdr2Game {
@@ -112,38 +192,148 @@ impl Rdr2Game {
             .is_file()
     }
 
-    /// Trích xuất `.yldb` từ `.rpf` bằng `cong_cu\rdr2\rdr2_tool.exe` (nếu có).
-    pub fn trich_xuat_tu_rpf(&mut self, bao: &dyn Fn(&str)) -> Result<usize> {
-        let cli = cong_cu_cli();
-        if !cli.is_file() {
-            bail!(
-                "Chưa thấy {} – bạn có thể đặt tool giải nén RPF8/YLDB vào đó, hoặc dùng nút \"Nạp thư mục chữ (.xml / .json)...\" để nạp file đã xuất từ CodeWalker RDR2.",
-                cli.display()
-            );
+    /// Tải và cài tự động Ultimate ASI Loader v10.1.4 (`dinput8.dll`) vào thư mục game.
+    pub fn tai_va_cai_asi_loader(&mut self, bao: &dyn Fn(&str)) -> Result<PathBuf> {
+        bao("Đang tải Ultimate ASI Loader v10.1.4 (dinput8.dll) từ GitHub...");
+        let bytes = tai_va_kiem_sha256(URL_ASI_LOADER, SHA256_ASI_LOADER, 20 << 20)?;
+        let mut ar =
+            zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("mở zip ASI Loader")?;
+        let dich = self.thu_muc.join("dinput8.dll");
+        let mut thay = false;
+        for i in 0..ar.len() {
+            let mut f = ar.by_index(i)?;
+            let Some(rel) = f.enclosed_name() else {
+                continue;
+            };
+            if rel
+                .file_name()
+                .is_some_and(|x| x.to_string_lossy().eq_ignore_ascii_case("dinput8.dll"))
+            {
+                let mut buf = Vec::new();
+                f.read_to_end(&mut buf)?;
+                std::fs::write(&dich, &buf)
+                    .with_context(|| format!("ghi {}", dich.display()))?;
+                thay = true;
+                break;
+            }
         }
-        let ra = self.tm.join("trich_xuat");
-        std::fs::create_dir_all(&ra)?;
-        bao("Đang chạy rdr2_tool.exe trích xuất .yldb từ .rpf...");
-        let out = Command::new(&cli)
-            .creation_flags(CREATE_NO_WINDOW)
-            .arg("extract-yldb")
-            .arg(&self.thu_muc)
-            .arg(&ra)
-            .output()
-            .map_err(|e| anyhow!("Không chạy được rdr2_tool.exe: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            bail!("rdr2_tool.exe lỗi: {}", err.trim());
+        if !thay {
+            bail!("không thấy dinput8.dll trong gói zip tải về");
         }
-        self.nap_thu_muc_chu(&ra, bao)
+        self.quet_lai();
+        Ok(dich)
     }
 
-    /// Nạp toàn bộ file `.xml` (CodeWalker `.yldb.xml`) và `.json` trong một thư mục.
+    /// Trích xuất toàn bộ bảng chữ tiếng Anh `.yldb` từ các file `.rpf` bằng OpenRAGE CLI.
+    pub fn trich_xuat_tu_rpf(&mut self, bao: &dyn Fn(&str)) -> Result<usize> {
+        let cli = tai_openrage(bao)?;
+
+        bao("Đang đọc khóa giải mã RPF8 từ RDR2.exe (OpenRAGE)...");
+        let out_keys = Command::new(&cli)
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["keys", "--use-game", "rdr2", "--game"])
+            .arg(&self.thu_muc)
+            .output()
+            .map_err(|e| anyhow!("Không chạy được openrage.exe keys: {e}"))?;
+        if !out_keys.status.success() {
+            let err = String::from_utf8_lossy(&out_keys.stderr);
+            let out = String::from_utf8_lossy(&out_keys.stdout);
+            bail!(
+                "OpenRAGE đọc khóa RDR2.exe thất bại: {} {}",
+                err.trim(),
+                out.trim()
+            );
+        }
+
+        bao("Đang dò danh sách file chữ .yldb trong 24 gói .rpf...");
+        let out_find = Command::new(&cli)
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["find", "*.yldb", "--use-game", "rdr2", "--game"])
+            .arg(&self.thu_muc)
+            .output()
+            .map_err(|e| anyhow!("Không chạy được openrage.exe find: {e}"))?;
+        if !out_find.status.success() {
+            let err = String::from_utf8_lossy(&out_find.stderr);
+            bail!("OpenRAGE find *.yldb thất bại: {}", err.trim());
+        }
+
+        let stdout = String::from_utf8_lossy(&out_find.stdout);
+        let mut vpaths: Vec<String> = stdout
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| la_tep_tieng_anh_rdr2(l))
+            .collect();
+        vpaths.sort();
+        vpaths.dedup();
+        if vpaths.is_empty() {
+            bail!("Không tìm thấy file .yldb tiếng Anh nào trong các gói .rpf.");
+        }
+
+        let goc_oxt = self.tm.join("goc_oxt");
+        if goc_oxt.exists() {
+            let _ = std::fs::remove_dir_all(&goc_oxt);
+        }
+        std::fs::create_dir_all(&goc_oxt)?;
+
+        let mut oxt_map: BTreeMap<String, String> = BTreeMap::new();
+        let mut ds = Vec::new();
+        let tong_tep = vpaths.len();
+
+        for (idx, vpath) in vpaths.iter().enumerate() {
+            let ten_oxt = format!("t_{idx:04}.oxt");
+            let duong_oxt = goc_oxt.join(&ten_oxt);
+            bao(&format!(
+                "Đang trích ({}/{tong_tep}): {vpath}",
+                idx + 1
+            ));
+            let out_txt = Command::new(&cli)
+                .creation_flags(CREATE_NO_WINDOW)
+                .arg("text")
+                .arg(vpath)
+                .args(["--use-game", "rdr2", "--game"])
+                .arg(&self.thu_muc)
+                .arg("-o")
+                .arg(&duong_oxt)
+                .output();
+            if let Ok(r) = out_txt {
+                if r.status.success() {
+                    if let Ok(nd) = std::fs::read_to_string(&duong_oxt) {
+                        let muc = doc_oxt(&nd, vpath);
+                        let hop_le: Vec<MucRdr2> = muc
+                            .into_iter()
+                            .filter(|m| !khong_can_dich(&m.goc))
+                            .map(|m| MucRdr2 {
+                                tep: m.tep,
+                                khoa: m.khoa,
+                                goc: m.goc,
+                                uu_tien: m.uu_tien as u8,
+                            })
+                            .collect();
+                        if !hop_le.is_empty() {
+                            oxt_map.insert(ten_oxt, vpath.clone());
+                            ds.extend(hop_le);
+                        }
+                    }
+                }
+            }
+        }
+
+        duong_dan::ghi_file(&self.tm.join("oxt_map.json"), &serde_json::to_vec_pretty(&oxt_map)?)?;
+        let so = ds.len();
+        self.muc_chu = ds;
+        luu_chu_trich(&self.tm.join("chu_trich_v2.json"), &self.muc_chu)?;
+        Ok(so)
+    }
+
+    /// Nạp toàn bộ file `.oxt`, `.xml` và `.json` trong một thư mục.
     pub fn nap_thu_muc_chu(&mut self, thu_muc: &Path, bao: &dyn Fn(&str)) -> Result<usize> {
         let mut tep_ds = Vec::new();
         thu_thap_tep(thu_muc, &mut tep_ds);
         if tep_ds.is_empty() {
-            bail!("Không tìm thấy file .xml hoặc .json nào trong {}", thu_muc.display());
+            bail!(
+                "Không tìm thấy file .oxt, .xml hoặc .json nào trong {}",
+                thu_muc.display()
+            );
         }
         let goc_xml = self.tm.join("goc_xml");
         let _ = std::fs::create_dir_all(&goc_xml);
@@ -166,7 +356,7 @@ impl Rdr2Game {
         Ok(so)
     }
 
-    /// Nạp 1 file `.xml` hoặc `.json` vào danh sách chữ RDR2.
+    /// Nạp 1 file `.oxt`, `.xml` hoặc `.json` vào danh sách chữ RDR2.
     pub fn nap_tu_tep(&mut self, tep: &Path) -> Result<usize> {
         let ten = tep
             .file_name()
@@ -284,19 +474,79 @@ impl Rdr2Game {
         Ok(n)
     }
 
-    /// Xuất bản dịch ra XML/JSON và cài vào `<game>/lml/VietHoa/`.
-    /// Nếu có `cong_cu\rdr2\rdr2_tool.exe`, tự động đóng gói `.xml` -> `.yldb` vào `replace/`.
+    /// Đóng gói bản dịch thành `.yldb` bằng OpenRAGE CLI và cài vào `<game>/lml/VietHoa/`.
     pub fn cai_vao_game(&mut self, khong_dau: bool, bao: &dyn Fn(&str)) -> Result<usize> {
         let bo_nho = self.viec.bo_nho.lock().unwrap().clone();
-        let goc_xml = self.tm.join("goc_xml");
-        let xuat_dich = self.tm.join("xuat_dich");
-        let _ = std::fs::create_dir_all(&xuat_dich);
+        let lml_goc = self.thu_muc.join("lml").join("VietHoa");
+        let replace = lml_goc.join("replace");
+        std::fs::create_dir_all(&replace)?;
 
         let mut so_tep_xuat = 0usize;
         let mut ds_yldb = Vec::new();
+
+        // 1) Đóng gói các file .oxt đã trích từ OpenRAGE thành .yldb thật
+        let oxt_map: BTreeMap<String, String> = std::fs::read(self.tm.join("oxt_map.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+
+        if !oxt_map.is_empty() {
+            let cli = tai_openrage(bao)?;
+            let goc_oxt = self.tm.join("goc_oxt");
+            let xuat_oxt = self.tm.join("xuat_oxt");
+            std::fs::create_dir_all(&xuat_oxt)?;
+
+            let tong = oxt_map.len();
+            for (idx, (ten_oxt, vpath)) in oxt_map.iter().enumerate() {
+                let Ok(oxt_goc) = std::fs::read_to_string(goc_oxt.join(ten_oxt)) else {
+                    continue;
+                };
+                let (oxt_moi, da_thay) = if khong_dau {
+                    ghi_oxt(&oxt_goc, &bo_nho, Some(&bo_dau))
+                } else {
+                    ghi_oxt(&oxt_goc, &bo_nho, None)
+                };
+                if da_thay == 0 {
+                    continue;
+                }
+                let tep_oxt_moi = xuat_oxt.join(ten_oxt);
+                duong_dan::ghi_file(&tep_oxt_moi, oxt_moi.as_bytes())?;
+
+                let rel_lml = duong_dan_lml_tu_vpath(vpath);
+                let dich_yldb = replace.join(&rel_lml);
+                if let Some(cha) = dich_yldb.parent() {
+                    std::fs::create_dir_all(cha)?;
+                }
+                bao(&format!(
+                    "Đang đóng gói .yldb ({}/{tong}): {rel_lml} ({da_thay} câu)",
+                    idx + 1
+                ));
+                let out = Command::new(&cli)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .arg("text")
+                    .arg(vpath)
+                    .args(["--use-game", "rdr2", "--game"])
+                    .arg(&self.thu_muc)
+                    .arg("--import")
+                    .arg(&tep_oxt_moi)
+                    .arg("-o")
+                    .arg(&dich_yldb)
+                    .output()
+                    .map_err(|e| anyhow!("Không chạy được openrage.exe text --import: {e}"))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    bail!("OpenRAGE đóng gói {rel_lml} lỗi: {}", err.trim());
+                }
+                ds_yldb.push(rel_lml);
+                so_tep_xuat += 1;
+            }
+        }
+
+        // 2) Nếu người dùng nạp file .xml CodeWalker thủ công
+        let goc_xml = self.tm.join("goc_xml");
+        let xuat_dich = self.tm.join("xuat_dich");
         let mut xml_files = Vec::new();
         thu_thap_tep(&goc_xml, &mut xml_files);
-
         for p in xml_files {
             if !p
                 .extension()
@@ -312,42 +562,16 @@ impl Rdr2Game {
                 .unwrap_or(&p)
                 .to_string_lossy()
                 .replace('\\', "/");
-            bao(&format!("Đang xuất {tuong_doi}..."));
             let out_xml = if khong_dau {
                 ghi_codewalker_xml(&xml_goc, &bo_nho, Some(&bo_dau))
             } else {
                 ghi_codewalker_xml(&xml_goc, &bo_nho, None)
             };
-            let dich_p = xuat_dich.join(&tuong_doi);
-            duong_dan::ghi_file(&dich_p, out_xml.as_bytes())?;
+            duong_dan::ghi_file(&xuat_dich.join(&tuong_doi), out_xml.as_bytes())?;
             so_tep_xuat += 1;
-
-            let yldb_rel = tuong_doi
-                .strip_suffix(".xml")
-                .unwrap_or(&tuong_doi)
-                .to_string();
-            ds_yldb.push(yldb_rel);
         }
 
-        let lml_goc = self.thu_muc.join("lml").join("VietHoa");
-        let replace = lml_goc.join("replace");
-        std::fs::create_dir_all(&replace)?;
-
-        if co_cong_cu_cli() && so_tep_xuat > 0 {
-            bao("Đang đóng gói .xml thành .yldb bằng rdr2_tool.exe...");
-            let out = Command::new(cong_cu_cli())
-                .creation_flags(CREATE_NO_WINDOW)
-                .arg("pack-yldb")
-                .arg(&xuat_dich)
-                .arg(&replace)
-                .output()
-                .map_err(|e| anyhow!("Không chạy được rdr2_tool.exe: {e}"))?;
-            if !out.status.success() {
-                let err = String::from_utf8_lossy(&out.stderr);
-                bail!("rdr2_tool.exe pack-yldb lỗi: {}", err.trim());
-            }
-        }
-
+        // 3) Chép font tiếng Việt nếu ở chế độ có dấu và người dùng có sẵn font trong cong_cu\rdr2\fonts\
         let mut ds_font = Vec::new();
         if !khong_dau {
             let font_dir = thu_muc_font();
@@ -389,9 +613,7 @@ impl Rdr2Game {
             }
             let rel_str = rel.to_string_lossy().replace('\\', "/");
             let low = rel_str.to_lowercase();
-            // Bỏ qua các file UI quản lý mod không cần thiết trong gói LML nếu có thư mục ModLoader/
-            let cat = if let Some(rest) = low.strip_prefix("modloader/") {
-                let _ = rest;
+            let cat = if low.starts_with("modloader/") {
                 PathBuf::from(&rel_str[10..])
             } else if low.starts_with("modmanager/") {
                 continue;
@@ -410,8 +632,7 @@ impl Rdr2Game {
             bao(&format!("Đang giải nén {}...", cat.display()));
             let mut buf = Vec::new();
             entry.read_to_end(&mut buf)?;
-            std::fs::write(&dich, &buf)
-                .with_context(|| format!("ghi {}", dich.display()))?;
+            std::fs::write(&dich, &buf).with_context(|| format!("ghi {}", dich.display()))?;
             da_giai += 1;
         }
         if da_giai == 0 {
@@ -466,7 +687,10 @@ fn thu_thap_tep(dir: &Path, ra: &mut Vec<PathBuf>) {
         if e.file_type().is_ok_and(|t| t.is_dir()) {
             thu_thap_tep(&p, ra);
         } else if let Some(ext) = p.extension().and_then(|x| x.to_str()) {
-            if ext.eq_ignore_ascii_case("xml") || ext.eq_ignore_ascii_case("json") {
+            if ext.eq_ignore_ascii_case("oxt")
+                || ext.eq_ignore_ascii_case("xml")
+                || ext.eq_ignore_ascii_case("json")
+            {
                 ra.push(p);
             }
         }
@@ -480,6 +704,21 @@ fn doc_mot_tep(p: &Path, ten_tep: &str, luu_xml_goc: Option<&Path>) -> Result<Ve
         .unwrap_or("")
         .to_lowercase();
     let uu_tien = phan_loai_tep_yldb(ten_tep) as u8;
+
+    if ext == "oxt" {
+        let oxt = std::fs::read_to_string(p)?;
+        let muc = doc_oxt(&oxt, ten_tep)
+            .into_iter()
+            .filter(|m| !khong_can_dich(&m.goc))
+            .map(|m| MucRdr2 {
+                tep: m.tep,
+                khoa: m.khoa,
+                goc: m.goc,
+                uu_tien: m.uu_tien as u8,
+            })
+            .collect();
+        return Ok(muc);
+    }
 
     if ext == "xml" {
         let xml = std::fs::read_to_string(p)?;

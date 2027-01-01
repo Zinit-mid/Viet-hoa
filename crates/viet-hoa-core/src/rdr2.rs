@@ -205,6 +205,127 @@ pub fn ghi_codewalker_xml(
     out
 }
 
+/// Lọc đường dẫn `.yldb` trong `.rpf`: ưu tiên tiếng Anh (`american`/`english`), bỏ qua các ngôn ngữ khác.
+pub fn la_tep_tieng_anh_rdr2(vpath: &str) -> bool {
+    let low = vpath.to_lowercase().replace('\\', "/");
+    if !low.ends_with(".yldb") {
+        return false;
+    }
+    const NGON_NGU_KHAC: &[&str] = &[
+        "french",
+        "german",
+        "italian",
+        "spanish",
+        "mexican",
+        "polish",
+        "russian",
+        "japanese",
+        "korean",
+        "chinese",
+        "portuguese",
+        "brazilian",
+        "latam",
+        "tchinese",
+        "schinese",
+    ];
+    for lang in NGON_NGU_KHAC {
+        if low.contains(lang) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Tách đường dẫn tương đối cho Lenny's Mod Loader từ virtual path của OpenRAGE
+/// (vd `update_1.rpf/x64/data/lang/american/global.yldb` -> `x64/data/lang/american/global.yldb`).
+pub fn duong_dan_lml_tu_vpath(vpath: &str) -> String {
+    let s = chuan_hoa_duong_dan_lml(vpath);
+    if let Some(pos) = s.to_lowercase().rfind(".rpf/") {
+        return s[pos + 5..].trim_start_matches('/').to_string();
+    }
+    s
+}
+
+/// Đọc các entry `(key, text)` từ file `.oxt` (OpenIV / OpenRAGE xuất từ `.yldb`).
+pub fn doc_oxt(oxt: &str, ten_tep: &str) -> Vec<MucChuRdr2> {
+    let uu_tien = phan_loai_tep_yldb(ten_tep);
+    let mut out = Vec::new();
+    for line in oxt.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed == "{"
+            || trimmed == "}"
+            || trimmed.starts_with("Version ")
+            || trimmed.starts_with("//")
+            || trimmed.starts_with('#')
+        {
+            continue;
+        }
+        let Some((k, v)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if key.is_empty() || val.is_empty() {
+            continue;
+        }
+        out.push(MucChuRdr2 {
+            tep: ten_tep.to_string(),
+            khoa: key.to_string(),
+            goc: val.to_string(),
+            uu_tien,
+        });
+    }
+    out
+}
+
+/// Ghi đè bản dịch vào file `.oxt` gốc (giữ nguyên header, dấu ngoặc và key); trả về `(nội_dung_mới, số_câu_đã_thay)`.
+pub fn ghi_oxt(
+    oxt_goc: &str,
+    bo_nho: &BTreeMap<String, String>,
+    bien_doi: Option<&dyn Fn(&str) -> String>,
+) -> (String, usize) {
+    let mut out = String::with_capacity(oxt_goc.len());
+    let mut da_thay = 0usize;
+    for line in oxt_goc.split_inclusive('\n') {
+        let (content, eol) = if let Some(s) = line.strip_suffix("\r\n") {
+            (s, "\r\n")
+        } else if let Some(s) = line.strip_suffix('\n') {
+            (s, "\n")
+        } else {
+            (line, "")
+        };
+        let trimmed = content.trim();
+        let la_muc = !trimmed.is_empty()
+            && trimmed != "{"
+            && trimmed != "}"
+            && !trimmed.starts_with("Version ")
+            && !trimmed.starts_with("//")
+            && !trimmed.starts_with('#');
+        if la_muc {
+            if let Some(eq_idx) = content.find('=') {
+                let left = &content[..eq_idx];
+                let right = content[eq_idx + 1..].trim();
+                if let Some(dich) = bo_nho.get(right) {
+                    let final_txt = match bien_doi {
+                        Some(f) => f(dich),
+                        None => dich.clone(),
+                    };
+                    let sach = final_txt.replace("\r\n", "\\n").replace('\n', "\\n");
+                    out.push_str(left);
+                    out.push_str("= ");
+                    out.push_str(&sach);
+                    out.push_str(eol);
+                    da_thay += 1;
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    (out, da_thay)
+}
+
 fn lay_thuoc_tinh(attrs: &str, ten: &str) -> Option<String> {
     let pat = format!("{ten}=\"");
     let idx = attrs.find(&pat)?;
@@ -430,5 +551,32 @@ mod tests {
         assert_eq!(kq.so_file_rpf, 1);
         assert!(kq.co_oodle_dll);
         assert!(kq.san_sang_cai_lml());
+    }
+
+    #[test]
+    fn doc_ghi_oxt_va_loc_tieng_anh() {
+        assert!(la_tep_tieng_anh_rdr2(
+            "update_1.rpf/x64/data/lang/american_rel/global.yldb"
+        ));
+        assert!(!la_tep_tieng_anh_rdr2(
+            "update_1.rpf/x64/data/lang/french_rel/global.yldb"
+        ));
+        assert_eq!(
+            duong_dan_lml_tu_vpath("update_1.rpf/x64/data/lang/american_rel/global.yldb"),
+            "x64/data/lang/american_rel/global.yldb"
+        );
+
+        let oxt = "Version 2 30\n{\n\t0x11223344 = Mount horse\n\tLABEL_B = Arthur Morgan\n}\n";
+        let ds = doc_oxt(oxt, "global.yldb");
+        assert_eq!(ds.len(), 2);
+        assert_eq!(ds[0].khoa, "0x11223344");
+        assert_eq!(ds[0].goc, "Mount horse");
+
+        let mut bo_nho = BTreeMap::new();
+        bo_nho.insert("Mount horse".to_string(), "Lên ngựa".to_string());
+        let (moi, n) = ghi_oxt(oxt, &bo_nho, None);
+        assert_eq!(n, 1);
+        assert!(moi.contains("\t0x11223344 = Lên ngựa\n"));
+        assert!(moi.contains("\tLABEL_B = Arthur Morgan\n"));
     }
 }

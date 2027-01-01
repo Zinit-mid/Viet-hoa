@@ -678,7 +678,7 @@ impl TrangVietHoa {
         let (tong, da, con, ky) = x.thong_ke();
         let usd = x.viec.uoc_tinh_usd(ky);
         let thu_muc_game = x.thu_muc.clone();
-        let co_cli = crate::viet_hoa::rdr2::co_cong_cu_cli();
+        let co_openrage = crate::viet_hoa::rdr2::co_openrage();
         let so_font = crate::viet_hoa::rdr2::so_file_font_san();
         let mut hanh_dong: Option<&str> = None;
         let mut tep_nhap: Option<PathBuf> = None;
@@ -688,26 +688,70 @@ impl TrangVietHoa {
         let mut tep_lml_zip: Option<PathBuf> = None;
 
         the(ui, "RED DEAD REDEMPTION 2 – RAGE ENGINE & LML", |ui| {
-            ui.label(format!(
-                "RDR2.exe: {} • Gói .rpf: {} file ({} MB) • Oodle DLL: {} • rdr2_tool.exe: {}",
-                if kt.co_rdr2_exe { "có" } else { "chưa thấy" },
-                kt.so_file_rpf,
-                kt.tong_bytes_rpf >> 20,
-                if kt.co_oodle_dll { "có" } else { "chưa thấy" },
-                if co_cli { "sẵn sàng" } else { "chưa có" }
-            ));
-            ui.label(format!(
-                "Lenny's Mod Loader (vfs.asi): {} • ASI Loader (dinput8/version.dll): {} • Font Việt (.gfx/.ytd): {} • Đã cài VietHoa: {}",
-                if kt.co_lml_vfs { "đã có" } else { "chưa có" },
-                if kt.co_asi_loader { "đã có" } else { "chưa có" },
-                if so_font > 0 { format!("{so_font} file") } else { "chưa có (nên dùng Cài không dấu)".into() },
-                if da_cai { "có" } else { "chưa" }
-            ));
-            ui.label(
-                RichText::new("Lưu ý: Chỉ dùng bản Việt hóa cho Story Mode (chơi đơn). Không vào Red Dead Online khi đang có mod trong thư mục game.")
-                    .small()
-                    .color(Color32::YELLOW),
+            ui.add(
+                egui::Label::new(format!(
+                    "RDR2.exe: {} • Gói .rpf: {} file ({} MB) • Oodle DLL: {} • OpenRAGE CLI: {}",
+                    if kt.co_rdr2_exe { "có" } else { "chưa thấy" },
+                    kt.so_file_rpf,
+                    kt.tong_bytes_rpf >> 20,
+                    if kt.co_oodle_dll { "có" } else { "chưa thấy" },
+                    if co_openrage {
+                        "sẵn sàng"
+                    } else {
+                        "chưa tải (tự tải khi trích xuất)"
+                    }
+                ))
+                .wrap(),
             );
+            ui.add(
+                egui::Label::new(format!(
+                    "Lenny's Mod Loader (vfs.asi): {} • ASI Loader (dinput8/version.dll): {} • Font Việt (.gfx/.ytd): {} • Đã cài VietHoa: {}",
+                    if kt.co_lml_vfs { "đã có" } else { "chưa có" },
+                    if kt.co_asi_loader { "đã có" } else { "chưa có" },
+                    if so_font > 0 {
+                        format!("{so_font} file")
+                    } else {
+                        "chưa có (nên dùng Cài không dấu)".into()
+                    },
+                    if da_cai { "có" } else { "chưa" }
+                ))
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Lưu ý: Chỉ dùng bản Việt hóa cho Story Mode (chơi đơn). Không vào Red Dead Online khi đang có mod trong thư mục game.")
+                        .small()
+                        .color(Color32::YELLOW),
+                )
+                .wrap(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Trích xuất chữ từ .rpf (OpenRAGE)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("trich_rpf");
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Tải & cài ASI Loader (dinput8.dll)"))
+                    .clicked()
+                {
+                    hanh_dong = Some("cai_asi");
+                }
+                if ui.button("Mở trang tải Lenny's Mod Loader").clicked() {
+                    ui.ctx()
+                        .open_url(egui::OpenUrl::new_tab(crate::viet_hoa::rdr2::URL_TRANG_LML));
+                }
+                if ui
+                    .add_enabled(!ban, egui::Button::new("Cài LML (.zip)..."))
+                    .clicked()
+                {
+                    tep_lml_zip = rfd::FileDialog::new()
+                        .set_title("Chọn file .zip Lenny's Mod Loader (lml_rdr_beta_*.zip)")
+                        .add_filter("ZIP", &["zip"])
+                        .pick_file();
+                }
+            });
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(!ban, egui::Button::new("Kiểm tra lại")).clicked() {
                     hanh_dong = Some("quet_lai");
@@ -721,34 +765,19 @@ impl TrangVietHoa {
                     duong_dan::mo_explorer(&crate::viet_hoa::rdr2::thu_muc_cong_cu());
                 }
                 if ui
-                    .add_enabled(!ban, egui::Button::new("Cài LML / ASI Loader (.zip)..."))
-                    .clicked()
-                {
-                    tep_lml_zip = rfd::FileDialog::new()
-                        .set_title("Chọn file .zip Lenny's Mod Loader hoặc ScriptHookRDR2")
-                        .add_filter("ZIP", &["zip"])
-                        .pick_file();
-                }
-                if ui
-                    .add_enabled(!ban, egui::Button::new("Trích xuất từ .rpf"))
-                    .clicked()
-                {
-                    hanh_dong = Some("trich_rpf");
-                }
-                if ui
-                    .add_enabled(!ban, egui::Button::new("Nạp thư mục chữ (.xml/.json)..."))
+                    .add_enabled(!ban, egui::Button::new("Nạp thư mục chữ (.oxt/.xml/.json)..."))
                     .clicked()
                 {
                     thu_muc_nhap = rfd::FileDialog::new()
-                        .set_title("Chọn thư mục chứa .yldb.xml hoặc .json")
+                        .set_title("Chọn thư mục chứa .oxt, .yldb.xml hoặc .json")
                         .pick_folder();
                 }
                 if ui
-                    .add_enabled(!ban, egui::Button::new("Nạp 1 file (.xml/.json)..."))
+                    .add_enabled(!ban, egui::Button::new("Nạp 1 file (.oxt/.xml/.json)..."))
                     .clicked()
                 {
                     tep_nhap = rfd::FileDialog::new()
-                        .add_filter("RDR2 text", &["xml", "json"])
+                        .add_filter("RDR2 text", &["oxt", "xml", "json"])
                         .pick_file();
                 }
             });
@@ -769,7 +798,10 @@ impl TrangVietHoa {
                 }
             });
             if tong == 0 {
-                ui.label("Chưa có câu nào trong mức đang chọn. Hãy bấm \"Trích xuất từ .rpf\" (nếu đã có cong_cu\\rdr2\\rdr2_tool.exe) hoặc nạp file .yldb.xml / .json.");
+                ui.add(
+                    egui::Label::new("Chưa có câu nào trong mức đang chọn. Hãy bấm \"Trích xuất chữ từ .rpf (OpenRAGE)\" ở trên để app tự tải OpenRAGE và trích toàn bộ câu tiếng Anh từ game.")
+                        .wrap(),
+                );
             } else {
                 ui.label(format!(
                     "Đang chọn: {tong} câu • đã dịch {da} • còn {con} câu ({ky} ký tự)"
@@ -928,6 +960,15 @@ impl TrangVietHoa {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
                     let n = x.trich_xuat_tu_rpf(&|m| bc.bao(m)).map_err(|e| e.to_string())?;
                     Ok(format!("Đã trích xuất và nạp {n} mục chữ RDR2."))
+                });
+            }
+            Some("cai_asi") => {
+                chay_nen(&self.tt, o, "Đang tải & cài ASI Loader (dinput8.dll)", |x, bc| {
+                    let x = x.as_mut().ok_or("chưa mở được game")?;
+                    let p = x
+                        .tai_va_cai_asi_loader(&|m| bc.bao(m))
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!("Đã cài ASI Loader tại {}", p.display()))
                 });
             }
             Some("tao_lml") => {
