@@ -237,7 +237,7 @@ fn dich_doan(
     dich_cau: &dyn Fn(&[String]) -> Result<Vec<String>>,
 ) -> Result<Vec<String>> {
     static MA: OnceLock<Regex> = OnceLock::new();
-    let re_ma = MA.get_or_init(|| Regex::new(r"\{[^{}]*\}").unwrap());
+    let re_ma = MA.get_or_init(|| Regex::new(r"\{[^{}]*\}|~[^~\r\n]{1,40}~").unwrap());
     let mut cau: Vec<String> = Vec::new();
     let mut khuon: Vec<(String, Vec<String>, usize, usize)> = Vec::new();
     for doan in cac_doan {
@@ -280,7 +280,7 @@ fn dich_doan(
                 manh.push(doan[cuoi..].to_string());
                 let can: Vec<String> = manh
                     .iter()
-                    .filter(|m| !m.starts_with('{') && co_chu_anh().is_match(m))
+                    .filter(|m| !m.starts_with('{') && !m.starts_with('~') && co_chu_anh().is_match(m))
                     .map(|m| m.trim().to_string())
                     .collect();
                 let dich = if can.is_empty() {
@@ -292,7 +292,7 @@ fn dich_doan(
                 vi = manh
                     .iter()
                     .map(|m| {
-                        if !m.starts_with('{') && co_chu_anh().is_match(m) {
+                        if !m.starts_with('{') && !m.starts_with('~') && co_chu_anh().is_match(m) {
                             let trai = &m[..m.len() - m.trim_start().len()];
                             let phai = &m[m.trim_end().len()..];
                             format!("{trai}{}{phai}", it.next().unwrap_or_default())
@@ -1137,23 +1137,45 @@ impl ViecDich {
         };
 
         let mut xong = 0usize;
+        let mut loi_ket_noi = 0usize;
         let mut loi_lien_tiep = 0usize;
         let mut lan_luu = Instant::now();
-        for lo in ds.chunks(16) {
+        // Gom lô vừa khung ngữ cảnh AI local: tối đa 12 câu và 2000 ký tự mỗi lô
+        let mut i = 0usize;
+        while i < ds.len() {
             if self.dung.load(Ordering::SeqCst) {
                 break;
             }
+            let mut j = i;
+            let mut ky = 0usize;
+            while j < ds.len() && (j - i) < 12 {
+                let n = ds[j].chars().count();
+                if j > i && ky + n > 2000 {
+                    break;
+                }
+                ky += n;
+                j += 1;
+            }
+            let lo = &ds[i..j];
+            i = j;
             let kq = match offline_lo(lo, &dich_ai) {
                 Ok(v) => {
+                    loi_ket_noi = 0;
                     loi_lien_tiep = 0;
                     v
                 }
                 Err(e) => {
+                    let msg = e.to_string();
                     loi_lien_tiep += 1;
-                    bc.bao(&format!("AI local lỗi lô ({e}) – thử lô tiếp..."));
-                    if loi_lien_tiep >= 3 {
+                    if msg.contains("không gọi được Ollama") {
+                        loi_ket_noi += 1;
+                    } else {
+                        loi_ket_noi = 0;
+                    }
+                    bc.bao(&format!("AI local lỗi lô ({msg}) – thử lô tiếp..."));
+                    if loi_ket_noi >= 3 || loi_lien_tiep >= 10 {
                         self.luu()?;
-                        return Err(anyhow!("AI local lỗi liên tiếp 3 lô: {e}"));
+                        return Err(anyhow!("AI local lỗi liên tiếp {loi_lien_tiep} lô: {msg}"));
                     }
                     vec![None; lo.len()]
                 }

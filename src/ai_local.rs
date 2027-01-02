@@ -330,8 +330,36 @@ const VI_DU_DICH: &str = "Ví dụ văn phong:\n\
 \"Give me a hand, will you?\" -> \"Giúp một tay được không?\"\n\
 \"Not on my watch.\" -> \"Còn lâu, chừng nào tôi còn ở đây.\"\n";
 
-/// Dịch một lô câu Anh → Việt (giữ thẻ do `offline_lo` lo).
-pub fn dich_lo(cau: &[String], huong_dan: &str, ten_rieng: &[String]) -> Result<Vec<String>> {
+/// Dịch 1 câu bằng văn bản tự do (không ép JSON — dự phòng khi lô JSON lỗi dạng).
+fn dich_mot_cau(cau: &str, huong_dan: &str, ten_rieng: &[String]) -> Result<String> {
+    let mut ten = ten_rieng.to_vec();
+    ten.extend(ten_trong_tu_dien(cau));
+    ten.sort();
+    ten.dedup();
+    let he_thong = format!(
+        "{}{VI_DU_DICH}\nNHIỆM VỤ: dịch câu tiếng Anh sau sang tiếng Việt, tự nhiên, ngắn gọn, xưng hô nhất quán. \
+         Giữ nguyên tên riêng và mọi mã dạng ZQ0, ZQ1..., thẻ <...>, ~...~. \
+         CHỈ trả về đúng câu tiếng Việt đã dịch, KHÔNG giải thích, KHÔNG thêm ngoặc kép bao ngoài.",
+        boi_canh_dich(huong_dan, &ten)
+    );
+    let r = hoi(&he_thong, cau, Dang::TuDo)?;
+    let s = r.trim();
+    let s = if !cau.trim().starts_with('"')
+        && s.len() >= 2
+        && s.starts_with('"')
+        && s.ends_with('"')
+    {
+        &s[1..s.len() - 1]
+    } else {
+        s
+    };
+    if s.is_empty() {
+        bail!("AI trả về chuỗi rỗng");
+    }
+    Ok(s.to_string())
+}
+
+fn dich_lo_json(cau: &[String], huong_dan: &str, ten_rieng: &[String]) -> Result<Vec<String>> {
     let vao = serde_json::to_string(cau)?;
     let mut ten = ten_rieng.to_vec();
     ten.extend(ten_trong_tu_dien(&vao));
@@ -345,6 +373,54 @@ pub fn dich_lo(cau: &[String], huong_dan: &str, ten_rieng: &[String]) -> Result<
     );
     let r = hoi(&he_thong, &vao, mau_mang(cau.len()))?;
     mang_json(&r, cau.len())
+}
+
+fn dich_lo_chia(cau: &[String], huong_dan: &str, ten_rieng: &[String]) -> Result<Vec<String>> {
+    if cau.is_empty() {
+        return Ok(Vec::new());
+    }
+    if cau.len() == 1 {
+        return Ok(vec![dich_mot_cau(&cau[0], huong_dan, ten_rieng)?]);
+    }
+    match dich_lo_json(cau, huong_dan, ten_rieng) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            if e.to_string().contains("không gọi được Ollama") {
+                return Err(e);
+            }
+            let giua = cau.len() / 2;
+            let mut a = dich_lo_chia(&cau[..giua], huong_dan, ten_rieng)?;
+            let b = dich_lo_chia(&cau[giua..], huong_dan, ten_rieng)?;
+            a.extend(b);
+            Ok(a)
+        }
+    }
+}
+
+/// Dịch một lô câu Anh → Việt (giữ thẻ do `offline_lo` lo).
+/// Tự giới hạn cỡ mỗi lần gọi (≤ 12 câu, ≤ 1800 ký tự) và tự chia đôi khi AI trả sai dạng JSON,
+/// xuống 1 câu thì dịch thẳng không cần JSON nên không bị kẹt ở câu dài/lạ.
+pub fn dich_lo(cau: &[String], huong_dan: &str, ten_rieng: &[String]) -> Result<Vec<String>> {
+    if cau.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut kq = Vec::with_capacity(cau.len());
+    let mut i = 0;
+    while i < cau.len() {
+        let mut j = i;
+        let mut ky = 0usize;
+        while j < cau.len() && (j - i) < 12 {
+            let n = cau[j].chars().count();
+            if j > i && ky + n > 1800 {
+                break;
+            }
+            ky += n;
+            j += 1;
+        }
+        kq.extend(dich_lo_chia(&cau[i..j], huong_dan, ten_rieng)?);
+        i = j;
+    }
+    Ok(kq)
 }
 
 /// Đoán giới tính nhân vật từ tên + vài câu thoại. Some(true) = nữ, Some(false) = nam, None = không rõ.
@@ -376,6 +452,9 @@ fn mang_json(r: &str, n: usize) -> Result<Vec<String>> {
     let (Some(a), Some(b)) = (a, b) else {
         bail!("AI trả lời không đúng dạng")
     };
+    if b < a {
+        bail!("AI trả lời không đúng dạng");
+    }
     let v: Vec<String> = serde_json::from_str(&r[a..=b])?;
     if v.len() != n {
         bail!("AI trả {} câu, cần {n}", v.len());
