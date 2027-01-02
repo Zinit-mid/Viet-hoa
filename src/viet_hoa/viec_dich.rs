@@ -865,6 +865,7 @@ impl ViecDich {
         bc: &dyn BaoCao,
         dung_openai: bool,
     ) -> Result<bool> {
+        let ds = self.cau_can_dich(ds.iter().map(String::as_str));
         if ds.is_empty() {
             bc.bao("Đã dịch xong hết.");
             return Ok(true);
@@ -947,6 +948,7 @@ impl ViecDich {
             )
             .into());
         }
+        let ds = self.cau_can_dich(ds.iter().map(String::as_str));
         let tong = ds.len();
         if tong == 0 {
             bc.bao("Đã dịch xong hết.");
@@ -1110,6 +1112,7 @@ impl ViecDich {
 
     /// Dịch trực tiếp bằng AI local (Ollama, vd qwen3-vl:8b-instruct) theo lô 16 câu, kèm Kho kiến thức.
     pub fn chay_ai_local(&mut self, ds: Vec<String>, bc: &dyn BaoCao) -> Result<bool> {
+        let ds = self.cau_can_dich(ds.iter().map(String::as_str));
         let tong = ds.len();
         if tong == 0 {
             bc.bao("Đã dịch xong hết.");

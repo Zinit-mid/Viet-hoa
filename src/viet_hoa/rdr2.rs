@@ -432,6 +432,11 @@ impl Rdr2Game {
         out
     }
 
+    pub fn cau_chua_dich(&self) -> Vec<String> {
+        let cau = self.cau_can_dich();
+        self.viec.cau_can_dich(cau.iter().map(String::as_str))
+    }
+
     pub fn thong_ke(&self) -> (usize, usize, usize, usize) {
         let cau = self.cau_can_dich();
         let chua = self.viec.cau_can_dich(cau.iter().map(|s| s.as_str()));

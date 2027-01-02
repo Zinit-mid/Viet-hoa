@@ -1124,7 +1124,7 @@ impl TrangVietHoa {
             Some("ai_local") => {
                 chay_nen(&self.tt, o, "Đang dịch RDR2 bằng AI local", |x, bc| {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
-                    let cau = x.cau_can_dich();
+                    let cau = x.cau_chua_dich();
                     x.viec.chay_ai_local(cau, bc).map_err(|e| e.to_string())?;
                     Ok("Đã dịch xong bằng AI local.".into())
                 });
@@ -1132,7 +1132,7 @@ impl TrangVietHoa {
             Some("offline") => {
                 chay_nen(&self.tt, o, "Đang dịch offline RDR2", |x, bc| {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
-                    let cau = x.cau_can_dich();
+                    let cau = x.cau_chua_dich();
                     x.viec.chay_offline(cau, bc).map_err(|e| e.to_string())?;
                     Ok("Đã dịch xong các câu hiện có.".into())
                 });
@@ -1141,7 +1141,7 @@ impl TrangVietHoa {
                 let gh = self.gioi_han;
                 chay_nen(&self.tt, o, "Đang dịch RDR2 bằng Claude", move |x, bc| {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
-                    let cau = x.cau_can_dich();
+                    let cau = x.cau_chua_dich();
                     x.viec.chay_claude(cau, gh, bc).map_err(|e| e.to_string())?;
                     Ok("Đã dịch xong bằng Claude.".into())
                 });
@@ -1149,7 +1149,7 @@ impl TrangVietHoa {
             Some("openai") => {
                 chay_nen(&self.tt, o, "Đang dịch RDR2 bằng OpenAI", move |x, bc| {
                     let x = x.as_mut().ok_or("chưa mở được game")?;
-                    let cau = x.cau_can_dich();
+                    let cau = x.cau_chua_dich();
                     x.viec.chay_openai(cau, bc).map_err(|e| e.to_string())?;
                     Ok("Đã dịch xong bằng OpenAI.".into())
                 });
